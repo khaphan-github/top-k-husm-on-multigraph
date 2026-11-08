@@ -1,0 +1,209 @@
+{
+    // Use IntelliSense to learn about possible attributes.
+    // Hover to view descriptions of existing attributes.
+    // For more information, visit: https://go.microsoft.com/fwlink/?linkid=830387
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "type": "java",
+            "name": "Current File",
+            "request": "launch",
+            "mainClass": "${file}"
+        },
+        {
+            "type": "java",
+            "name": "Main",
+            "request": "launch",
+            "mainClass": "edu.huflit.inchusm.cli.Main",
+            "projectName": "edu.huflit.aml-inchusm-miner"
+        },
+        {
+            "type": "java",
+            "name": "Main(1)",
+            "request": "launch",
+            "mainClass": "edu.huflit.inchusm.cli.Main",
+            "projectName": "inchusm-miner"
+        },
+        {
+            "type": "java",
+            "name": "DataMiningBenchmark",
+            "request": "launch",
+            "mainClass": "edu.huflit.inchusm.mg.DataMiningBenchmark",
+            "projectName": "inchusm-miner"
+        },
+        {
+            "type": "java",
+            "name": "MgBenchMugram",
+            "request": "launch",
+            "mainClass": "edu.huflit.inchusm.mg.cli.MgBenchMugram",
+            "projectName": "inchusm-miner"
+        },
+        {
+            "type": "java",
+            "name": "MgBenchOne",
+            "request": "launch",
+            "mainClass": "edu.huflit.inchusm.mg.cli.MgBenchOne",
+            "projectName": "inchusm-miner"
+        },
+        {
+            "type": "java",
+            "name": "MgDumpWeights",
+            "request": "launch",
+            "mainClass": "edu.huflit.inchusm.mg.cli.MgDumpWeights",
+            "projectName": "inchusm-miner"
+        },
+        {
+            "type": "java",
+            "name": "MgMain",
+            "request": "launch",
+            "mainClass": "edu.huflit.inchusm.mg.cli.MgMain",
+            "projectName": "inchusm-miner"
+        },
+        {
+            "type": "java",
+            "name": "DataMiningBenchmark(1)",
+            "request": "launch",
+            "mainClass": "topk.husm.mg.DataMiningBenchmark",
+            "projectName": "top-k-husm-mg"
+        },
+        {
+            "type": "java",
+            "name": "VerifyMgRunReport",
+            "request": "launch",
+            "mainClass": "topk.husm.mg.VerifyMgRunReport",
+            "projectName": "top-k-husm-mg"
+        },
+        {
+            // No positional dataset: the graph comes only from --edges-file.
+            "type": "java",
+            "name": "MgBenchMugram(1)",
+            "request": "launch",
+            "mainClass": "topk.husm.mg.cli.MgBenchMugram",
+            "projectName": "top-k-husm-mg",
+            "cwd": "${workspaceFolder}",
+            "vmArgs": "-Xmx3g",
+            "args": [
+                "--edges-file", "${workspaceFolder}/benchmark/dataset/formated/bn-fly-drosophila.txt",
+                "--K", "5",
+                "--mer", "1",
+                "--nlabels", "20",
+                "--seed", "42",
+                "--wdist", "gaussian",
+                "--label-mode", "random",
+                "--ieu-bound", "ivu",
+                "--incremental-domains", "true",
+                "--prune", "true",
+                "--warmup", "0",
+                "--repeats", "1",
+                "--mem-logger-ms", "10"
+            ]
+        },
+        {
+            // MgBenchOne needs a positional dataset (args[0]) plus --edges-file;
+            // without them it tries to load "<processed-dir>/.txt" and throws NoSuchFileException.
+            "type": "java",
+            "name": "MgBenchOne(1)",
+            "request": "launch",
+            "mainClass": "topk.husm.mg.cli.MgBenchOne",
+            "projectName": "top-k-husm-mg",
+            "cwd": "${workspaceFolder}",
+            "vmArgs": "-Xmx3g",
+            "args": [
+                "bn-fly-drosophila",
+                "--edges-file", "${workspaceFolder}/benchmark/dataset/formated/bn-fly-drosophila.txt",
+                "--K", "10",
+                "--mer", "1",
+                "--nlabels", "20",
+                "--label-mode", "random",
+                "--wdist", "gaussian",
+                "--ieu-bound", "ivu",
+                "--incremental-domains", "true",
+                "--enable-top-k", "true",
+                "--warmup", "0",
+                "--repeats", "1",
+                "--mem-logger-ms", "10"
+            ]
+        },
+        {
+            // args[0] is the dataset name (required); weights are printed to stdout.
+            "type": "java",
+            "name": "MgDumpWeights(1)",
+            "request": "launch",
+            "mainClass": "topk.husm.mg.cli.MgDumpWeights",
+            "projectName": "top-k-husm-mg",
+            "cwd": "${workspaceFolder}",
+            "args": [
+                "bn-fly-drosophila",
+                "--edges-file", "${workspaceFolder}/benchmark/dataset/formated/bn-fly-drosophila.txt",
+                "--nlabels", "20",
+                "--seed", "42",
+                "--wdist", "gaussian"
+            ]
+        },
+        {
+            // Dispatcher: no --min-util/--no-top-k -> forwards to the Top-K entry point.
+            "type": "java",
+            "name": "MgMain(1)",
+            "request": "launch",
+            "mainClass": "topk.husm.mg.cli.MgMain",
+            "projectName": "top-k-husm-mg",
+            "cwd": "${workspaceFolder}",
+            "vmArgs": "-Xmx3g",
+            "args": [
+                "bn-fly-drosophila",
+                "--edges-file", "${workspaceFolder}/benchmark/dataset/formated/bn-fly-drosophila.txt",
+                "--K", "5",
+                "--mer", "1",
+                "--nlabels", "20",
+                "--label-mode", "random",
+                "--wdist", "gaussian",
+                "--ieu-bound", "ivu",
+                "--incremental-domains", "true",
+                "--max-m", "3"
+            ]
+        },
+        {
+            // min-util mode has no K; --min-util is the fixed threshold.
+            "type": "java",
+            "name": "MgMinUtilMain",
+            "request": "launch",
+            "mainClass": "topk.husm.mg.cli.MgMinUtilMain",
+            "projectName": "top-k-husm-mg",
+            "cwd": "${workspaceFolder}",
+            "vmArgs": "-Xmx3g",
+            "args": [
+                "bn-fly-drosophila",
+                "--edges-file", "${workspaceFolder}/benchmark/dataset/formated/bn-fly-drosophila.txt",
+                "--min-util", "500",
+                "--mer", "1",
+                "--nlabels", "20",
+                "--label-mode", "random",
+                "--wdist", "gaussian",
+                "--ieu-bound", "ivu",
+                "--incremental-domains", "true",
+                "--max-m", "3"
+            ]
+        },
+        {
+            "type": "java",
+            "name": "MgTopKMain",
+            "request": "launch",
+            "mainClass": "topk.husm.mg.cli.MgTopKMain",
+            "projectName": "top-k-husm-mg",
+            "cwd": "${workspaceFolder}",
+            "vmArgs": "-Xmx3g",
+            "args": [
+                "bn-fly-drosophila",
+                "--edges-file", "${workspaceFolder}/benchmark/dataset/formated/bn-fly-drosophila.txt",
+                "--K", "5",
+                "--mer", "1",
+                "--nlabels", "20",
+                "--label-mode", "random",
+                "--wdist", "gaussian",
+                "--ieu-bound", "ivu",
+                "--incremental-domains", "true",
+                "--max-m", "3"
+            ]
+        }
+    ]
+}
