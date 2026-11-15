@@ -7,6 +7,7 @@ import topk.husm.mg.dfs.MgEdgeTuple;
 import topk.husm.mg.dfs.MgMinCode;
 import topk.husm.mg.graph.MultiGraph;
 import topk.husm.mg.graph.MultiGraph.SeedType;
+import topk.husm.mg.log.MemoryLogger;
 import topk.husm.mg.log.MgLog;
 import topk.husm.mg.log.MgProfile;
 import topk.husm.mg.mining.MgValueCompute.MgEval;
@@ -219,7 +220,7 @@ public final class MgHUSM {
             }
             MgProfile.begin();
             MgEval childEvaluation = MgValueCompute.evaluate(graph, childCode, config.mer(),
-                    config.incrementalDomains() ? inheritedImages : null, config.boundType());
+                    config.incrementalDomains() ? inheritedImages : null);
             MgProfile.end("expand/evaluate");
             result.stats.evaluated++;
             if (childEvaluation.support() == 0) {
@@ -249,12 +250,8 @@ public final class MgHUSM {
                     zeroSupportCount, thresholdAtEntry, topKHeap.size());
         }
         maybeProgress();
-        MgProfile.begin();
-        // Descend into the most promising child first: it raises the threshold earliest.
-        children.sort((first, second) -> Double.compare(
-                second.evaluation().bound(config.boundType()),
-                first.evaluation().bound(config.boundType())));
-        MgProfile.end("expand/sort");
+        // HUSM Algorithm 2 (line 10) visits `extensions` in generation order; keep that
+        // order instead of re-ranking by bound, so the traversal is the paper's order.
         for (Candidate child : children) {
             double bound = child.evaluation().bound(config.boundType());
             if (config.prune() && bound < currentThreshold() - BOUND_EPS) {
@@ -280,16 +277,23 @@ public final class MgHUSM {
         long evaluatedCount = result.stats.evaluated;
         if (evaluatedCount >= nextProgressAt) {
             nextProgressAt = evaluatedCount + PROGRESS_EVERY;
+            MemoryLogger memory = MemoryLogger.getInstance();
+            memory.checkMemory();
             MgLog.debug("progress evaluated=%d expanded=%d pruned=%d candidates=%d theta=%.4f"
-                            + " heap=%d elapsed=%.1fms",
+                            + " heap=%d elapsed=%.1fms peakMem=%s",
                     evaluatedCount, result.stats.expanded, result.stats.pruned,
                     result.stats.candidates, currentThreshold(), topKHeap.size(),
-                    MgLog.elapsedMs());
+                    MgLog.elapsedMs(),
+                    MemoryLogger.formatMemory(memory.getMaxMemory(),
+                            MemoryLogger.MemoryUnit.MB));
         }
     }
 
     private Result run() {
         long startNanos = System.nanoTime();
+        MemoryLogger memory = MemoryLogger.getInstance();
+        memory.reset();
+        memory.checkMemory();
         MgProfile.begin();
         MgLog.info("mine start: k=%d topk=%s minUtil=%.4f mer=%d prune=%s bound=%s"
                         + " incrementalDomains=%s maxM=%d maxV=%d keepRows=%s vertices=%d"
@@ -308,8 +312,7 @@ public final class MgHUSM {
                 result.stats.rejectedCap++;
                 continue;
             }
-            MgEval rootEvaluation = MgValueCompute.evaluate(graph, rootCode, config.mer(), null,
-                    config.boundType());
+            MgEval rootEvaluation = MgValueCompute.evaluate(graph, rootCode, config.mer(), null);
             result.stats.evaluated++;
             if (rootEvaluation.support() == 0) result.stats.zeroSupport++;
             recordPattern(rootCode, rootEvaluation);
@@ -329,9 +332,8 @@ public final class MgHUSM {
         MgLog.debug("roots: kept=%d theta=%.4f heap=%d", rootCandidates.size(),
                 currentThreshold(), topKHeap.size());
         maybeProgress();
-        rootCandidates.sort((first, second) -> Double.compare(
-                second.evaluation().bound(config.boundType()),
-                first.evaluation().bound(config.boundType())));
+        // HUSM Algorithm 1 (line 3) iterates 1-edges in seed-type order; keep that order
+        // instead of re-ranking roots by bound.
         for (Candidate root : rootCandidates) {
             double bound = root.evaluation().bound(config.boundType());
             if (config.prune() && bound < currentThreshold() - BOUND_EPS) {
@@ -365,15 +367,21 @@ public final class MgHUSM {
     }
 
     private void logSummary() {
+        MemoryLogger memory = MemoryLogger.getInstance();
+        memory.checkMemory();
         MgLog.info("mine done: evaluated=%d expanded=%d pruned=%d candidates=%d nonMin=%d cap=%d"
                         + " zeroSupport=%d roots=%d maxDepth=%d theta=%.4f heap=%d rows=%d"
-                        + " elapsed=%.1fms",
+                        + " peakMem=%s elapsed=%.1fms",
                 result.stats.evaluated, result.stats.expanded, result.stats.pruned,
                 result.stats.candidates, result.stats.rejectedNonMin, result.stats.rejectedCap,
                 result.stats.zeroSupport, result.stats.roots, result.stats.maxDepth,
                 result.stats.finalThreshold, topKHeap.size(), result.rows.size(),
+                MemoryLogger.formatMemory(memory.getMaxMemory(), MemoryLogger.MemoryUnit.MB),
                 result.stats.elapsedNanos / 1e6);
         if (!MgLog.isDebug()) return;
+        MgLog.debug("memory: peak used=%s peak heap=%s",
+                MemoryLogger.formatMemory(memory.getMaxMemory(), MemoryLogger.MemoryUnit.MB),
+                MemoryLogger.formatPeakHeapUsage());
         if (!config.enableTopK()) {
             MgLog.debug("top-k disabled: theta=minUtil=%.4f, %d entry(ies) retained",
                     config.minUtil(),

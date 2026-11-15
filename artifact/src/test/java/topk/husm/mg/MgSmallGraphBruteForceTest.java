@@ -296,6 +296,11 @@ class MgSmallGraphBruteForceTest {
                         ng.name() + " mer=" + mer + " EU>IVU on " + pattern.dfsCode());
                 assertTrue(pattern.ceuBound() <= pattern.euBound() + EPS,
                         ng.name() + " mer=" + mer + " CEU>EU on " + pattern.dfsCode());
+                // The canonical code roots every pattern at a minimum-label vertex, so all
+                // pattern labels are >= label(v0) and CEU must dominate u (see the proof in
+                // the report notes). This is the validity check for CEU pruning.
+                assertTrue(pattern.utility() <= pattern.ceuBound() + EPS,
+                        ng.name() + " mer=" + mer + " u>CEU on " + pattern.dfsCode());
                 checked++;
             }
 

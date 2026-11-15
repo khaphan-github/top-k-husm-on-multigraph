@@ -1,6 +1,5 @@
 package topk.husm.mg.cli;
 
-import topk.husm.mg.graph.EsvCache;
 import topk.husm.mg.log.MgLog;
 import topk.husm.mg.log.MgProfile;
 
@@ -73,13 +72,6 @@ final class CliLogging {
             if (MgProfile.isEnabled() && level == null && MgLog.level() == MgLog.Level.OFF) {
                 MgLog.setLevel(MgLog.Level.INFO);
             }
-        }
-
-        // O2 ablation: --no-esv-cache (or --esv-cache false) recomputes the per-image ESV term.
-        if (opt.containsKey("--no-esv-cache")) {
-            EsvCache.setEnabled(false);
-        } else if (opt.containsKey("--esv-cache")) {
-            EsvCache.setEnabled(!isFalse(opt.get("--esv-cache")));
         }
 
         if (MgLog.isDebug()) {

@@ -19,11 +19,16 @@ import java.util.List;
  * <pre>
  *   IVU(P) = sum over ESVs of the max external utility inside each ball
  *   EU(P)  = sum of the top-CMNI(P) of those maxima
- *   CEU(P) = same as EU but only vertices with label &gt;= label(I0) count
+ *   CEU(P) = same, over edges whose BOTH endpoint labels are &gt;= label(v0)
  * </pre>
  *
- * All three are returned, so bound choice is an ablation flag, not a code path.
- * u is not anti-monotone; only the selected bound is used to prune.
+ * <p>This is a direct port of the baseline {@code ValueCompute}: every call produces a
+ * per-image segment (both ESV maxima from one ball traversal) and then folds it with
+ * the same {@code combine} formulas (IVU = plain sum, EU/CEU = top-{@code CMNI} sum).
+ * All three bounds are therefore computed for every pattern; {@link MgBoundType} only
+ * selects which one the miner compares against the threshold, never a different code
+ * path. CEU consequently costs the same per evaluated pattern as EU and can only be
+ * faster by pruning more candidates.
  *
  * <p>When the ball-maxima multiset holds no more than CMNI entries, "top-CMNI"
  * degenerates into "sum of everything", i.e. EU(P) == IVU(P) exactly. The
@@ -33,20 +38,29 @@ import java.util.List;
  * <p>In the multigraph model external utility lives on EDGE TYPES
  * ({@link MultiGraph#extOf(int)}) rather than on vertex labels. IVU and EU are
  * exact analogues. CEU filters by the endpoint vertex labels, i.e. only edges
- * whose BOTH endpoints have label &gt;= label(I0) contribute. Because pattern
- * utility is edge-based, this adaptation is an ablation bound: it is no longer
- * guaranteed to dominate u, so lossless top-K pruning should use IVU or EU.
+ * whose BOTH endpoints have label &gt;= label(v0) contribute.
+ *
+ * <p>CEU is a sound bound here: in a minimum DFS code {@code v0} carries the
+ * minimum pattern label ({@code MgMinCode.compareFirstEdge} orders by
+ * {@code fromLabel} first), so every pattern edge has both endpoint labels
+ * &gt;= label(v0) and no utility-carrying edge is filtered out. Hence
+ * {@code u <= CEU <= EU <= IVU} and CEU is monotone along a branch (v0 and its
+ * label never change). The same argument is spelled out in
+ * {@code .note/latex/mghusm-algorithm.tex}.
  */
 public final class MgValueCompute {
 
     /**
-     * Reusable ball-maxima buffers for the EU / CEU bounds, so a supported pattern no
-     * longer allocates an {@code ArrayList<Double>} (plus its boxed elements) per
-     * evaluation. One buffer per bound is enough: {@link MgHUSM} mines on a single
-     * thread, so {@link #evaluate} is never entered concurrently.
+     * Reusable ball-maxima arrays for the EU / CEU bounds, so a supported pattern does not
+     * allocate one array per bound on every evaluation. Sizing mirrors the baseline, which
+     * allocates {@code maxAll}/{@code maxGe} of {@code |images(0)|} per segment; here the
+     * arrays are simply reused. One pair is enough: {@link MgHUSM} mines on a single thread,
+     * so {@link #evaluate} is never entered concurrently.
      */
     private static double[] euBallMaximaBuffer = new double[0];
     private static double[] ceuBallMaximaBuffer = new double[0];
+    /** Scratch pair for one ball traversal: {@code [all-label max, filtered max]}. */
+    private static final double[] ballMaximaPair = new double[2];
 
     private MgValueCompute() {
     }
@@ -103,20 +117,16 @@ public final class MgValueCompute {
         return evaluate(g, code, mer, (CMNITable) null);
     }
 
-    /** @param parentImages optional image table of the code without its last edge; when
-     *  present, child domains are seeded from it. */
-    public static MgEval evaluate(MultiGraph g, MgDFSCode code, int mer,
-                                  CMNITable parentImages) {
-        return evaluate(g, code, mer, parentImages, null);
-    }
-
     /**
-     * Evaluation variant used by the miner: only the bound that pruning will actually
-     * compare is computed ({@code neededBound}), which skips one list plus two sorts per
-     * evaluation. {@code neededBound == null} computes all three bounds (test/oracle path).
+     * Full HUSM Algorithm 3 on one pattern: build the image table, take the per-image
+     * segment, fold it into u/IVU/EU/CEU. All three bounds are always produced, exactly as
+     * in the baseline {@code ValueCompute.evaluate}; the miner picks the one it prunes with.
+     *
+     * @param parentImages optional image table of the code without its last edge; when
+     *  present, child domains are seeded from it.
      */
     public static MgEval evaluate(MultiGraph g, MgDFSCode code, int mer,
-                                  CMNITable parentImages, MgBoundType neededBound) {
+                                  CMNITable parentImages) {
         int[] vertexLabels = code.labels();
         List<MgEdge> patternEdges = code.patternEdges();
         int multiplicity = code.multiplicity();
@@ -147,77 +157,61 @@ public final class MgValueCompute {
         }
         double utility = (double) support * (totalExternalUtility / multiplicity);
 
-        boolean needIvu = neededBound == null || neededBound == MgBoundType.IVU;
-        boolean needEu = neededBound == null || neededBound == MgBoundType.EU;
-        boolean needCeu = neededBound == null || neededBound == MgBoundType.CEU;
-
-        double ivuBound = 0, euBound = 0, ceuBound = 0;
-        int nonEmptyBallCount = 0;
-        if (needIvu || needEu || needCeu) {
-            int firstVertexLabel = vertexLabels[0];
-            int ballCount = imageTable.images(0).size();
-            // One reusable buffer per bound: evaluate() is only ever called from the
-            // single mining thread.
-            double[] ballMaxima = needEu
-                    ? (euBallMaximaBuffer = ensureCapacity(euBallMaximaBuffer, ballCount)) : null;
-            double[] filteredMaxima = needCeu
-                    ? (ceuBallMaximaBuffer = ensureCapacity(ceuBallMaximaBuffer, ballCount)) : null;
-            int ballMaximaCount = 0, filteredMaximaCount = 0;
-            double filteredSum = 0;
-            MgProfile.begin();
-            for (int ballCenter : imageTable.images(0)) {
-                // O2 lives inside EsvCache: this call reads the memo unless --no-esv-cache is set.
-                double bestExternalUtility = g.ballMaxExternalUtility(ballCenter, mer);
-                if (bestExternalUtility == Double.NEGATIVE_INFINITY) continue;
-                nonEmptyBallCount++;
-                // IVU is the plain sum of these same maxima: one add per ball, no alloc.
-                // EU reuses it verbatim whenever top-s degenerates to "sum of everything".
-                ivuBound += bestExternalUtility;
-                if (needEu) ballMaxima[ballMaximaCount++] = bestExternalUtility;
-                if (needCeu) {
-                    double bestExternalUtilityAtLeastLabel =
-                            g.ballMaxExternalUtilityAtLeast(ballCenter, mer, firstVertexLabel);
-                    if (bestExternalUtilityAtLeastLabel != Double.NEGATIVE_INFINITY) {
-                        filteredMaxima[filteredMaximaCount++] = bestExternalUtilityAtLeastLabel;
-                        filteredSum += bestExternalUtilityAtLeastLabel;
-                    }
-                }
+        // HUSM Algorithm 3 (baseline ValueCompute.segment + combine), ported as-is:
+        //   * one traversal of each image ball yields both ESV maxima (maxAll, maxGe);
+        //   * IVU is the plain sum of maxAll; EU/CEU are top-CMNI sums of maxAll/maxGe.
+        // Every bound is produced on every call, so EU and CEU do exactly the same work
+        // per pattern and CEU can only win by pruning more candidates -- not by a fast path.
+        int firstVertexLabel = vertexLabels[0];
+        int ballCount = imageTable.images(0).size();
+        double[] maxAll = euBallMaximaBuffer = ensureCapacity(euBallMaximaBuffer, ballCount);
+        double[] maxGe = ceuBallMaximaBuffer = ensureCapacity(ceuBallMaximaBuffer, ballCount);
+        int maxAllCount = 0;
+        int maxGeCount = 0;
+        MgProfile.begin();
+        for (int ballCenter : imageTable.images(0)) {
+            g.ballMaxima(ballCenter, mer, firstVertexLabel, ballMaximaPair);
+            if (ballMaximaPair[0] != Double.NEGATIVE_INFINITY) {
+                maxAll[maxAllCount++] = ballMaximaPair[0];
             }
-            MgProfile.end("eval/bounds");
-            // HUSM Def. 13: EU is the top-CMNI sum over the ball maxima, so when the
-            // multiset holds at most s = CMNI entries the top-s selection takes every
-            // element and EU(P) == IVU(P) exactly -- no sort needed. This mirrors the
-            // reference implementation's own shortcut (ValueCompute.topKSum:
-            // "if (k >= len)"), and it fires for ~87% of supported patterns at MER=3.
-            if (needEu) {
-                euBound = ballMaximaCount > support
-                        ? sumOfTopK(ballMaxima, ballMaximaCount, support) : ivuBound;
-            }
-            if (needCeu) {
-                ceuBound = filteredMaximaCount > support
-                        ? sumOfTopK(filteredMaxima, filteredMaximaCount, support) : filteredSum;
+            // By the minimum-label-root lemma every image of v0 is witnessed by an
+            // occurrence whose pattern edges have both endpoints in this ball and both
+            // labels >= label(v0), so b_ge is finite; the guard is only defensive.
+            if (ballMaximaPair[1] != Double.NEGATIVE_INFINITY) {
+                maxGe[maxGeCount++] = ballMaximaPair[1];
             }
         }
+        MgProfile.end("eval/bounds");
+
+        double ivuBound = 0;
+        for (int index = 0; index < maxAllCount; index++) ivuBound += maxAll[index];
+        double euBound = topKSum(maxAll, maxAllCount, support);
+        double ceuBound = topKSum(maxGe, maxGeCount, support);
+
         if (MgLog.isTrace()) {
             MgLog.trace("eval %s: s=%d m=%d u=%.4f ivu=%.4f eu=%.4f ceu=%.4f columns=%s balls=%d",
                     code.key(), support, multiplicity, utility, ivuBound, euBound, ceuBound,
-                    imageTable.columnSizes(), nonEmptyBallCount);
+                    imageTable.columnSizes(), maxAllCount);
         }
         return new MgEval(support, multiplicity, utility, ivuBound, euBound, ceuBound, imageTable);
     }
 
     /**
-     * Sum of the {@code topCount} largest entries of {@code values[0..count)}; sorts that
-     * prefix in place. Same quantity as the reference {@code ValueCompute.topKSum}, except
-     * that it sorts the caller's reusable buffer instead of copying the array per call.
+     * Sum of the {@code topCount} largest entries of {@code values[0..len)}, the exact
+     * quantity of the baseline {@code ValueCompute.topKSum}: when {@code topCount >= len}
+     * the selection takes every element, so the result is the plain sum and no sort runs.
+     * The only deviation is that the caller's reusable buffer is sorted in place instead
+     * of a fresh copy, which is bound-neutral and saves one allocation per bound.
      */
-    private static double sumOfTopK(double[] values, int count, int topCount) {
-        if (topCount <= 0 || count <= 0) return 0;
-        Arrays.sort(values, 0, count);
+    private static double topKSum(double[] values, int len, int topCount) {
+        if (topCount <= 0 || len <= 0) return 0;
         double total = 0;
-        for (int index = count - 1, stop = Math.max(0, count - topCount); index >= stop; index--) {
-            total += values[index];
+        if (topCount >= len) {
+            for (int index = 0; index < len; index++) total += values[index];
+            return total;
         }
+        Arrays.sort(values, 0, len);
+        for (int index = len - 1; index >= len - topCount; index--) total += values[index];
         return total;
     }
 }

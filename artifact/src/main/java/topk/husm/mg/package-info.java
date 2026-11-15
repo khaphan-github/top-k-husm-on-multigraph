@@ -31,8 +31,8 @@
  * <h2>Package layout</h2>
  *
  * <ul>
- *   <li>{@code graph} - immutable multigraph, adjacency/pair index, MER balls, ESV cache,
- *       dataset loader.</li>
+ *   <li>{@code graph} - immutable multigraph, adjacency/pair index, MER balls and their
+ *       per-image maxima, dataset loader.</li>
  *   <li>{@code dfs} - DFS code, minimum-code canonicalisation, edge/vector labels.</li>
  *   <li>{@code csp} - exact image sets (CMNI table) via GraMi-style cross-marking.</li>
  *   <li>{@code mining} - utility and bound computation, extension generation, the search.</li>

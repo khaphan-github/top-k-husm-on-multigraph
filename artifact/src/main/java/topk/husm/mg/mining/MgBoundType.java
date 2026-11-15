@@ -9,8 +9,11 @@ import java.util.Locale;
  * <pre>
  *   IVU - sum over ESVs of the max external utility inside each ball
  *   EU  - sum of the top-CMNI of those maxima
- *   CEU - same as EU but only vertices with label &gt;= label(I0) count
+ *   CEU - same, over edges whose both endpoint labels are &gt;= label(v0)
  * </pre>
+ *
+ * <p>All three are computed on every evaluation (see {@link MgValueCompute}); the enum
+ * only chooses which one the miner compares with the threshold.
  */
 public enum MgBoundType {
     IVU,

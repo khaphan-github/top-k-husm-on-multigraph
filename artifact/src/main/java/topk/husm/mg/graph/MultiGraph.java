@@ -40,8 +40,6 @@ public final class MultiGraph {
     // One active ball membership view at a time (mining is single-threaded).
     private final int[] ballMembershipStamp;
     private int ballMembershipGeneration;
-    // O2: memoised per-image external-utility term (see EsvCache).
-    private final EsvCache esvCache;
 
     /** (endpointX, endpointY, type) edge key with value semantics. */
     public record EdgeKey(int endpointX, int endpointY, int type) {
@@ -140,7 +138,6 @@ public final class MultiGraph {
             verticesByLabel.computeIfAbsent(this.vertexLabels[vertex], label -> new ArrayList<>())
                     .add(vertex);
         }
-        this.esvCache = new EsvCache(this);
     }
 
     private void insertPair(long key, int slot) {
@@ -268,18 +265,39 @@ public final class MultiGraph {
     }
 
     /**
-     * Max external utility over edges with both endpoints in {@code ballVertices(center, mer)};
-     * negative infinity when the ball contains no edge. This is the per-image term of IVU/EU
-     * and depends only on the center, so {@link EsvCache} computes it once per center and
-     * every pattern whose vertex 0 maps there reuses it (O2).
+     * Both ESV maxima of one image, computed in a single traversal of
+     * {@code ballVertices(center, mer)} exactly like the baseline
+     * {@code ValueCompute.segment}:
+     *
+     * <pre>
+     *   out[0] = max external utility over every edge inside the ball
+     *   out[1] = same, restricted to edges whose BOTH endpoint labels are &gt;= minLabel
+     * </pre>
+     *
+     * Both entries stay {@code -Infinity} when the ball contains no qualifying edge.
+     * Nothing is memoised: every pattern evaluation recomputes the values, as in the
+     * baseline, so all three bounds have the same per-evaluation cost and CEU differs from
+     * EU only by which edges feed the top-CMNI sum.
+     *
+     * @param out caller-supplied scratch pair, so this method allocates nothing
      */
-    public double ballMaxExternalUtility(int center, int mer) {
-        return esvCache.bestAll(center, mer);
-    }
-
-    /** Same as {@link #ballMaxExternalUtility} but only edges whose endpoint labels are &gt;= minLabel. */
-    public double ballMaxExternalUtilityAtLeast(int center, int mer, int minLabel) {
-        return esvCache.bestAtLeast(center, mer, minLabel);
+    public void ballMaxima(int center, int mer, int minLabel, double[] out) {
+        int[] ball = activateBallView(center, mer);
+        double bestAll = Double.NEGATIVE_INFINITY;
+        double bestAtLeast = Double.NEGATIVE_INFINITY;
+        for (int vertex : ball) {
+            for (int neighbor : neighborIds[vertex]) {
+                if (vertex >= neighbor || !isInActiveBall(neighbor)) continue;
+                double utility = maxExternalUtility(vertex, neighbor);
+                if (utility > bestAll) bestAll = utility;
+                if (vertexLabels[vertex] >= minLabel && vertexLabels[neighbor] >= minLabel
+                        && utility > bestAtLeast) {
+                    bestAtLeast = utility;
+                }
+            }
+        }
+        out[0] = bestAll;
+        out[1] = bestAtLeast;
     }
 
     /** True iff every (type,multiplicity) component of {@code edgeLabel} holds between x,y. */
@@ -368,12 +386,29 @@ public final class MultiGraph {
     }
 
     /** One 1-edge seed type, with {@code labelLow <= labelHigh}. */
-    public record SeedType(int labelLow, VecLabel edgeLabel, int labelHigh) {
+    public record SeedType(int labelLow, VecLabel edgeLabel, int labelHigh)
+            implements Comparable<SeedType> {
+        /** HUSM/gSpan order of 1-edge types: {@code (la, le, lb)}. */
+        @Override
+        public int compareTo(SeedType other) {
+            if (labelLow != other.labelLow) return Integer.compare(labelLow, other.labelLow);
+            int comparison = edgeLabel.compareTo(other.edgeLabel);
+            if (comparison != 0) return comparison;
+            return Integer.compare(labelHigh, other.labelHigh);
+        }
     }
 
-    /** All 1-edge types allowed by the data, over every combination of parallel edges. */
+    /**
+     * All 1-edge types allowed by the data, over every combination of parallel edges.
+     *
+     * <p>Returned in HUSM/gSpan order: ascending {@code (labelLow, edgeLabel, labelHigh)},
+     * the multigraph analogue of the baseline's {@code TreeSet<EdgeType>} over
+     * {@code (la, le, lb)}. Root enumeration, forward extensions and the per-label-pair
+     * backward lists all inherit this order, so the traversal visits candidates in the
+     * same order as Algorithms 1-2 of the paper instead of hash order.
+     */
     public Set<SeedType> seedTypes() {
-        Set<SeedType> result = new HashSet<>();
+        Set<SeedType> result = new java.util.TreeSet<>();
         for (int slot = 0; slot < pairEndpointA.length; slot++) {
             int labelLow = Math.min(vertexLabels[pairEndpointA[slot]],
                     vertexLabels[pairEndpointB[slot]]);

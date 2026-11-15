@@ -15,7 +15,6 @@ package topk.husm.mg.cli;
  *           [--out FILE] [--out-all]
  *           [--verbose [level]|--debug|--trace] [--log-level LEVEL] [--log-file FILE]
  *           [--profile [off|wall|full]]
- *           [--esv-cache true|false] [--no-esv-cache]
  * </pre>
  *
  * Keeps the {@code K} patterns with the largest utility and prunes every extension whose
@@ -50,7 +49,6 @@ public final class MgTopKMain {
                                 [--out FILE] [--out-all]
                                 [--verbose [level]|--debug|--trace] [--log-level LEVEL] [--log-file FILE]
                                 [--profile [off|wall|full]]
-                                [--esv-cache true|false] [--no-esv-cache]
 
                 results: --out FILE writes config, statistics and the top-K patterns to a
                          UTF-8 text file after the run; --out DIR/ auto-names the file;
@@ -63,8 +61,6 @@ public final class MgTopKMain {
                 profile: --profile [off|wall|full] records per-step wall_ms, cpu_ms and
                          alloc_bytes for graph loading, root evaluation, domain/image
                          building, support/utility evaluation, pruning and sorting
-                         (env MG_PROFILE; default off, bare flag = full)
-                ablation: --no-esv-cache disables only the per-image ESV memoisation (O2),
-                         so its own contribution can be measured in isolation""");
+                         (env MG_PROFILE; default off, bare flag = full)""");
     }
 }

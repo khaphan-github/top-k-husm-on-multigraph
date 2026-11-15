@@ -78,8 +78,8 @@ public final class MgBenchMugram {
         double[] cpuMsAll = new double[repeats];
         long[] allocAll = new long[repeats];
         long[] peakAll = new long[repeats];
-        long memLoggerPeak = 0;
-        long memLoggerSamples = 0;
+        long[] memLoggerPeakAll = new long[repeats];
+        long[] memLoggerSamplesAll = new long[repeats];
         for (int i = 0; i < warmup + repeats; i++) {
             for (MemoryPoolMXBean p : heapPools) {
                 try {
@@ -98,8 +98,8 @@ public final class MgBenchMugram {
             if (memLogger != null) {
                 long peak = memLogger.stop();
                 if (i >= warmup) {
-                    memLoggerPeak = Math.max(memLoggerPeak, peak);
-                    memLoggerSamples = memLogger.samples();
+                    memLoggerPeakAll[i - warmup] = peak;
+                    memLoggerSamplesAll[i - warmup] = memLogger.samples();
                 }
             }
             if (sampler != null) peakLive = Math.max(peakLive, sampler.stop());
@@ -119,7 +119,8 @@ public final class MgBenchMugram {
                                 + " memLoggerPeak=%d memLoggerSamples=%d"
                                 + " evaluated=%d expanded=%d pruned=%d theta=%.4f",
                         i - warmup + 1, repeats, cpuMsAll[i - warmup], allocAll[i - warmup],
-                        peakAll[i - warmup], memLoggerPeak, memLoggerSamples,
+                        peakAll[i - warmup], memLoggerPeakAll[i - warmup],
+                        memLoggerSamplesAll[i - warmup],
                         res.stats.evaluated, res.stats.expanded,
                         res.stats.pruned, res.stats.finalThreshold);
             }
@@ -129,6 +130,8 @@ public final class MgBenchMugram {
         double cpuMs = median(cpuMsAll);
         long allocBytes = medianLong(allocAll);
         long peakBytes = medianLong(peakAll);
+        long memLoggerPeak = medianLong(memLoggerPeakAll);
+        long memLoggerSamples = medianLong(memLoggerSamplesAll);
 
         String json = String.format(Locale.ROOT,
                 "{\"dataset\":\"mugram-dblp\",\"K\":%d,\"enable_top_k\":%s,\"min_util\":%.4f,\"mer\":%d,\"wdist\":\"%s\",\"label_mode\":\"%s\",\"ieu_bound\":\"%s\",\"incremental_domains\":%s,\"evaluated\":%d,"

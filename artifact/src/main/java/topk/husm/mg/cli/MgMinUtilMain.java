@@ -14,7 +14,6 @@ package topk.husm.mg.cli;
  *               [--out FILE] [--out-all]
  *               [--verbose [level]|--debug|--trace] [--log-level LEVEL] [--log-file FILE]
  *               [--profile [off|wall|full]]
- *               [--esv-cache true|false] [--no-esv-cache]
  * </pre>
  *
  * Reports every pattern whose utility reaches {@code minUtil}; there is no {@code K} and no
@@ -48,7 +47,6 @@ public final class MgMinUtilMain {
                                 [--out FILE] [--out-all]
                                 [--verbose [level]|--debug|--trace] [--log-level LEVEL] [--log-file FILE]
                                 [--profile [off|wall|full]]
-                                [--esv-cache true|false] [--no-esv-cache]
 
                 min-util: --min-util U keeps every pattern with u >= U (default 0 = no
                          threshold); there is no --K and no dynamic threshold, so theta
@@ -64,8 +62,6 @@ public final class MgMinUtilMain {
                 profile: --profile [off|wall|full] records per-step wall_ms, cpu_ms and
                          alloc_bytes for graph loading, root evaluation, domain/image
                          building, support/utility evaluation, pruning and sorting
-                         (env MG_PROFILE; default off, bare flag = full)
-                ablation: --no-esv-cache disables only the per-image ESV memoisation (O2),
-                         so its own contribution can be measured in isolation""");
+                         (env MG_PROFILE; default off, bare flag = full)""");
     }
 }

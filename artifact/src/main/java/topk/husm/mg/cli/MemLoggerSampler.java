@@ -1,13 +1,17 @@
 package topk.husm.mg.cli;
 
+import topk.husm.mg.log.MemoryLogger;
+import topk.husm.mg.log.MgLog;
+
 /**
- * SPMF-style peak heap sampler.
+ * SPMF-style peak heap sampler backed by {@link MemoryLogger}.
  *
  * <p>Same measurement convention as Philippe Fournier-Viger's SPMF
  * {@code ca.pfv.spmf.tools.MemoryLogger}:
  * {@code Runtime.totalMemory() - Runtime.freeMemory()} sampled periodically while the
- * algorithm runs, keeping the maximum. Implemented independently (no SPMF code copied),
- * so the project's license is unaffected.
+ * algorithm runs, keeping the maximum. The sampling itself is delegated to the project's
+ * {@link MemoryLogger}, so benchmark values, mining progress lines and the formatted memory
+ * trace all share one definition.
  *
  * <p>This metric is <em>sampled</em> used heap (garbage included), not live set and not
  * allocation volume. It complements {@code MgBenchOne}'s JVM-maintained
@@ -15,13 +19,14 @@ package topk.husm.mg.cli;
  * a paper.
  *
  * <p>Sampling runs on a daemon thread and never calls {@code System.gc()}, so it can stay
- * enabled while timing.
+ * enabled while timing. At TRACE level every sample is logged with its human-readable peak;
+ * the end-of-run summary is logged at DEBUG.
  */
 final class MemLoggerSampler implements Runnable {
 
     private final long intervalMs;
+    private final MemoryLogger memory = MemoryLogger.getInstance();
     private volatile boolean running;
-    private volatile long peakBytes;
     private volatile long samples;
     private Thread thread;
 
@@ -34,7 +39,7 @@ final class MemLoggerSampler implements Runnable {
     }
 
     long peakBytes() {
-        return peakBytes;
+        return Math.round(memory.getMaxMemory() * MemoryLogger.BYTES_PER_MB);
     }
 
     long samples() {
@@ -42,8 +47,13 @@ final class MemLoggerSampler implements Runnable {
     }
 
     void start() {
-        peakBytes = used();
+        memory.reset();
+        memory.checkMemory();
         samples = 1;
+        if (MgLog.isTrace()) {
+            MgLog.trace("memory sampler start: interval=%dms used=%s",
+                    intervalMs, MemoryLogger.formatCurrentMemory());
+        }
         running = true;
         thread = new Thread(this, "mem-logger-sampler");
         thread.setDaemon(true);
@@ -61,10 +71,15 @@ final class MemLoggerSampler implements Runnable {
                 Thread.currentThread().interrupt();
             }
         }
-        long last = used();
-        if (last > peakBytes) peakBytes = last;
+        memory.checkMemory();
         samples++;
-        return peakBytes;
+        long peak = peakBytes();
+        if (MgLog.isDebug()) {
+            MgLog.debug("memory sampler: peak=%s peakHeap=%s samples=%d interval=%dms",
+                    MemoryLogger.formatBytes(peak), MemoryLogger.formatPeakHeapUsage(),
+                    samples, intervalMs);
+        }
+        return peak;
     }
 
     @Override
@@ -76,14 +91,14 @@ final class MemLoggerSampler implements Runnable {
                 return;
             }
             if (!running) return;
-            long now = used();
-            if (now > peakBytes) peakBytes = now;
+            memory.checkMemory();
             samples++;
+            if (MgLog.isTrace()) {
+                MgLog.trace("memory sample #%d: used=%s peak=%s",
+                        samples, MemoryLogger.formatCurrentMemory(),
+                        MemoryLogger.formatMemory(memory.getMaxMemory(),
+                                MemoryLogger.MemoryUnit.MB));
+            }
         }
-    }
-
-    private static long used() {
-        Runtime rt = Runtime.getRuntime();
-        return rt.totalMemory() - rt.freeMemory();
     }
 }
