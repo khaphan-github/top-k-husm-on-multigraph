@@ -13,10 +13,15 @@ import sys
 from pathlib import Path
 
 from base_converter import OUT_DIR, BaseConverter
+from arxiv_netscience_converter import ArxivNetscienceConverter
 from bn_fly_drosophila_converter import BnFlyDrosophilaConverter
+from celegans_connectome_converter import CelegansConnectomeConverter
 from college_msg_converter import CollegeMsgConverter
 from dblp_mappedgraph_converter import DblpMappedgraphConverter
+from drosophila_genetic_converter import DrosophilaGeneticConverter
 from email_eu_core_temporal_converter import EmailEuCoreTemporalConverter
+from eu_air_transportation_converter import EuAirTransportationConverter
+from lazega_law_firm_converter import LazegaLawFirmConverter
 from sx_askubuntu_converter import SxAskubuntuConverter
 from sx_mathoverflow_converter import SxMathoverflowConverter
 from sx_superuser_converter import SxSuperuserConverter
@@ -29,6 +34,11 @@ CONVERTERS: list[type[BaseConverter]] = [
     SxSuperuserConverter,
     BnFlyDrosophilaConverter,
     DblpMappedgraphConverter,
+    LazegaLawFirmConverter,
+    CelegansConnectomeConverter,
+    EuAirTransportationConverter,
+    ArxivNetscienceConverter,
+    DrosophilaGeneticConverter,
 ]
 
 

@@ -32,6 +32,11 @@ src dst label1[,label2,...]
 | `SxSuperuserConverter` | `sx-superuser/sx-superuser.txt` | `sx-superuser.txt` |
 | `BnFlyDrosophilaConverter` | `bn-fly-drosophila/bn-fly-drosophila_medulla_1.edges` | `bn-fly-drosophila.txt` |
 | `DblpMappedgraphConverter` | `DBLP-Mappedgraph/multigraph/edges.txt` (mặc định) | `dblp-multigraph.txt` |
+| `LazegaLawFirmConverter` | `comune-Lazega-Law-Firm_Multiplex_Social/.../Lazega-Law-Firm_multiplex.edges` | `lazega-law-firm.txt` |
+| `CelegansConnectomeConverter` | `comune-CElegans_Multiplex_Neuronal/.../celegans_connectome_multiplex.edges` | `celegans-connectome.txt` |
+| `EuAirTransportationConverter` | `comune-EUAir_Multiplex_Transport/.../EUAirTransportation_multiplex.edges` | `eu-air-transportation.txt` |
+| `ArxivNetscienceConverter` | `comune-arXiv-Netscience_Multiplex_Coauthorship/.../arxiv_netscience_multiplex.edges` | `arxiv-netscience.txt` |
+| `DrosophilaGeneticConverter` | `comune-Drosophila_Multiplex_Genetic/.../drosophila_genetic_multiplex.edges` | `drosophila-genetic.txt` |
 
 Kết quả lần chạy gần nhất (10 bucket thời gian, cap mặc định):
 
@@ -44,6 +49,11 @@ Kết quả lần chạy gần nhất (10 bucket thời gian, cap mặc định)
 | sx-superuser | 194.085 | 714.570 | 1.065.009 | 10 | 16 | 1.953.751 |
 | bn-fly-drosophila | 1.781 | 8.911 | 33.508 | 1 | 328 | 42.419 |
 | dblp-multigraph | 83.901 | 141.471 | 159.302 | 50 | 11 | 333.756 |
+| lazega-law-firm | 71 | 1.008 | 1.842 | 3 | 3 | 4.136 |
+| celegans-connectome | 279 | 2.287 | 3.105 | 3 | 3 | 6.380 |
+| eu-air-transportation | 417 | 2.953 | 3.588 | 37 | 5 | 7.390 |
+| arxiv-netscience | 14.065 | 35.175 | 59.026 | 13 | 9 | 152.068 |
+| drosophila-genetic | 8.215 | 38.964 | 39.990 | 7 | 6 | 80.372 |
 
 ## Cách chạy
 
@@ -129,3 +139,20 @@ java -cp artifact/target/top-k-husm-mg-0.1.0-SNAPSHOT.jar topk.husm.mg.cli.MgMin
 
 `MgGraphLoader` nhận khoảng trắng tuỳ ý giữa 3 cột và bỏ qua dòng trống, nhưng
 **không** bỏ qua id âm hay id không liên tục — đó là lý do bước relabel ở trên.
+
+## Mạng multiplex (CoMuNe Lab)
+
+Năm dataset cuối bảng là mạng multiplex tải từ CoMuNe Lab, dòng gốc
+`layerID nodeID nodeID weight` (xử lý ở `MultiplexConverter`):
+
+- **layer = type của cạnh**, được đánh lại `0..L-1` (file gốc đánh từ 1);
+- cột `weight` bị bỏ, miner tự sinh trọng số (`--wdist`);
+- lớp có hướng ghi `u->v` và `v->u` riêng; cả hai nghĩa là "u, v có liên kết trong
+  layer này", nên mỗi (layer, cặp vô hướng) chỉ ghi **một lần**. Vì vậy một cặp
+  có tối đa một cạnh cho mỗi type (mô hình tập type của MuGraM) và không bị
+  nhân đôi mult giả;
+- không áp cap (các mạng này nhỏ).
+
+Tiêu chí chọn: (1) từ 3 type cạnh trở lên, (2) đa dạng lĩnh vực (xã hội, thần
+kinh, giao thông, đồng tác giả, gen), (3) quy mô chạy được (≤ 8.215 đỉnh ở bộ
+gen, ≤ 59.026 cạnh ở bộ đồng tác giả).
