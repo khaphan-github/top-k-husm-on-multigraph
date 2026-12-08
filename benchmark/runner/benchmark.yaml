@@ -1,15 +1,14 @@
 version: 1
 
 run:
-  jar: artifact/target/top-k-husm-mg-0.2.0-SNAPSHOT.jar
+  jar: artifact/target/top-k-husm-mg-0.4.0-SNAPSHOT.jar
   main: topk.husm.mg.cli.MgBenchOne
-  mugram_main: topk.husm.mg.cli.MgBenchMugram
   warmup: 1       
   repeats: 3
   timeout_sec: 4000 
-  jobs: 1          # số JVM chạy song song (= số core dùng)
-  heap: 3g         # -Xmx cho mỗi JVM
-  output_dir: benchmark/results/08_03
+  jobs: 4          # số JVM chạy song song (= số core dùng)
+  heap: 4g         # -Xmx cho mỗi JVM
+  output_dir: benchmark/results/comnune
   run_datasets: []                 # [] = chạy toàn bộ datasets bên dưới; hoặc liệt kê id cụ thể
   core_ids: [1]
   # off | error | warn | info | debug | trace ; "" = tắt
@@ -17,7 +16,7 @@ run:
   # off | wall | full
   profile: ""
 parameters:
-  K: [10,100,200,500,1000]
+  K: [10, 50, 100, 250, 500, 1000]
   mer: [1, 2, 3, 4]
   nlabels: [20]
   label_mode: [random]
@@ -28,20 +27,31 @@ parameters:
   min_util: [null]         # keep only patterns with u >= min_util (null/empty = no threshold)
   max_m: [null]
   max_v: [null]
-  mem_logger_ms: [10]      # SPMF-style sampled used-heap peak; 0 = off
+  mem_logger_ms: [500]      # the only memory metric: SPMF-style sampled used-heap peak; 0 = off
 
 datasets:
-  - id: bn-fly-drosophila
-    path: benchmark/dataset/formated/bn-fly-drosophila.txt
-  - id: dblp-multigraph
-    path: benchmark/dataset/formated/dblp-multigraph.txt
-  - id: college-msg
-    path: benchmark/dataset/formated/college-msg.txt
-  - id: email-eu-core-temporal
-    path: benchmark/dataset/formated/email-eu-core-temporal.txt
-  - id: sx-askubuntu
-    path: benchmark/dataset/formated/sx-askubuntu.txt
-  - id: sx-mathoverflow
-    path: benchmark/dataset/formated/sx-mathoverflow.txt
-  - id: sx-superuser
-    path: benchmark/dataset/formated/sx-superuser.txt
+  # - id: bn-fly-drosophila
+    # path: benchmark/dataset/formated/bn-fly-drosophila.txt
+  # - id: dblp-multigraph
+    # path: benchmark/dataset/formated/dblp-multigraph.txt
+  # - id: college-msg
+    # path: benchmark/dataset/formated/college-msg.txt
+  # - id: email-eu-core-temporal
+    # path: benchmark/dataset/formated/email-eu-core-temporal.txt
+  # - id: sx-askubuntu
+    # path: benchmark/dataset/formated/sx-askubuntu.txt
+  # - id: sx-mathoverflow
+    # path: benchmark/dataset/formated/sx-mathoverflow.txt
+  # - id: sx-superuser
+    # path: benchmark/dataset/formated/sx-superuser.txt
+  # CoMuNe Lab multiplex networks (layer = edge type)
+  - id: lazega-law-firm
+    path: benchmark/dataset/formated/lazega-law-firm.txt
+  - id: celegans-connectome
+    path: benchmark/dataset/formated/celegans-connectome.txt
+  - id: eu-air-transportation
+    path: benchmark/dataset/formated/eu-air-transportation.txt
+  - id: arxiv-netscience
+    path: benchmark/dataset/formated/arxiv-netscience.txt
+  - id: drosophila-genetic
+    path: benchmark/dataset/formated/drosophila-genetic.txt

@@ -12,14 +12,17 @@
 # `warmup + repeats` mining runs in the same JVM, so the wall-clock cap applied
 # to that process is `timeout_sec * (warmup + repeats)`.
 #
-# Resume: a cell whose last row in runs.csv is "ok" or "timeout" is skipped, so
-# after a stop the next start continues where it stopped.
+# Resume: a cell whose last row in runs.csv is "ok", "timeout" or "skipped" is not
+# run again, so after a stop the next start continues where it stopped.
+#
+# Timeout cut-off: once a cell times out, every cell of the same dataset/bound with
+# K >= and mer >= that cell is recorded as "skipped" without being run.
 set -euo pipefail
 SELF=$(readlink -f "${BASH_SOURCE[0]}")
 cd "$(dirname "$SELF")/../.."
 
 CONFIG=${CONFIG:-benchmark/runner/benchmark.yaml}
-HEADER="cell,timestamp,status,dataset,K,mer,nlabels,wdist,label_mode,ieu_bound,incremental_domains,evaluated,expanded,pruned,theta,cpu_ms,wall_ms,alloc_bytes,peak_heap_bytes,peak_live_bytes,mem_logger_peak_bytes,mem_logger_interval_ms,mem_logger_samples,warmup,repeats"
+HEADER="cell,timestamp,status,dataset,K,mer,nlabels,wdist,label_mode,ieu_bound,incremental_domains,evaluated,expanded,pruned,theta,cpu_ms,wall_ms,mem_logger_peak_bytes,mem_logger_interval_ms,mem_logger_samples,warmup,repeats"
 
 command -v java >/dev/null || { echo "error: java not on PATH" >&2; exit 1; }
 command -v jq   >/dev/null || { echo "error: jq is required" >&2; exit 1; }
@@ -193,7 +196,29 @@ fi
 finished() {
   awk -F, -v c="$1" '
     NR > 1 { k = $1; st = $3; gsub(/"/, "", k); gsub(/"/, "", st); if (k == c) last = st }
-    END    { exit !(last == "ok" || last == "timeout") }' "$CSV"
+    END    { exit !(last == "ok" || last == "timeout" || last == "skipped") }' "$CSV"
+}
+
+# Prints a timed-out cell that is no harder than $1 (same dataset/bound/flags,
+# K and mer both <= those of $1), or nothing when $1 is still worth running.
+easier_timeout() {
+  awk -F, -v c="$1" '
+    function parse(id, p,   mid, part) {
+      if (!match(id, /\.K[0-9]+\.mer[0-9]+\./)) return 0
+      mid = substr(id, RSTART + 2, RLENGTH - 3)
+      p["rest"] = substr(id, 1, RSTART) substr(id, RSTART + RLENGTH)
+      split(mid, part, ".mer")
+      p["k"] = part[1] + 0
+      p["mer"] = part[2] + 0
+      return 1
+    }
+    NR > 1 { id = $1; st = $3; gsub(/"/, "", id); gsub(/"/, "", st); last[id] = st }
+    END {
+      if (!parse(c, want)) exit
+      for (id in last)
+        if (id != c && last[id] == "timeout" && parse(id, got) && got["rest"] == want["rest"] \
+            && got["k"] <= want["k"] && got["mer"] <= want["mer"]) { print id; exit }
+    }' "$CSV"
 }
 
 count_status() {
@@ -206,12 +231,11 @@ append_row() { # cell, timestamp, status, json-file ("" for a failed run), datas
     flock "$LOCK" jq -r --arg c "$cell" --arg t "$ts" --arg s "$status" '
       [$c,$t,$s,.dataset,.K,.mer,.nlabels,.wdist,.label_mode,.ieu_bound,
        .incremental_domains,.evaluated,.expanded,.pruned,.theta,.cpu_ms,.wall_ms,
-       .alloc_bytes,.peak_heap_bytes,.peak_live_bytes,
        .mem_logger_peak_bytes,.mem_logger_interval_ms,.mem_logger_samples,
        .warmup,.repeats] | @csv' "$src" >> "$CSV"
   else
     flock "$LOCK" jq -rn --arg c "$cell" --arg t "$ts" --arg s "$status" --arg d "$ds" \
-      '([$c,$t,$s,$d] + [range(21) | ""]) | @csv' >> "$CSV"
+      '([$c,$t,$s,$d] + [range(18) | ""]) | @csv' >> "$CSV"
   fi
 }
 
@@ -219,6 +243,15 @@ run_one() { # pos, cell, dataset id, file, K, mer, bound, incremental, topk, slo
   local pos=$1 cell=$2 did=$3 file=$4 K=$5 mer=$6 bound=$7 inc=$8 topk=$9 slot=${10}
   local part="$PARTS/$cell.part" json="$PARTS/.$cell.json" status=ok rc=0
   local -a cmd=()
+  local blocker
+  blocker=$(easier_timeout "$cell")
+  if [ -n "$blocker" ]; then
+    printf '        skipped: %s already timed out\n' "$blocker"
+    printf '[%s] %s\nSKIPPED: %s already timed out\n' "$pos" "$cell" "$blocker" > "$part"
+    append_row "$cell" "$(date -u +%FT%TZ)" skipped "" "$did"
+    flush_part "$part"
+    return 0
+  fi
   if (( ${#CORE_LIST[@]} > 0 )); then
     cmd=(taskset -c "${CORE_LIST[$((slot % ${#CORE_LIST[@]}))]}")
   fi
@@ -381,7 +414,7 @@ awk -F, 'NR==1 {print; next}
 mv "$TMP" "$CSV"
 
 echo
-echo "done: $(count_status ok)/$total ok, $(count_status timeout) timeout, $(count_status failed) failed"
+echo "done: $(count_status ok)/$total ok, $(count_status timeout) timeout, $(count_status skipped) skipped, $(count_status failed) failed"
 echo "  $OUT/config.yaml   (config used)"
 echo "  $CSV               (all runs)"
 echo "  $LOG               (single log for every cell)"

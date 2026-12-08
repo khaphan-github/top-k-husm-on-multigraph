@@ -21,7 +21,8 @@ public final class MultiGraph {
     /** Edge type -> max weight over all edges of that type (the external utility). */
     private final Map<Integer, Double> externalUtilityByType = new HashMap<>();
     private final Map<Integer, List<Integer>> verticesByLabel = new TreeMap<>();
-    private final Map<Long, int[]> ballCache = new HashMap<>();
+    /** Neighbour index, ball cache and ball-maxima memo (see {@link GraphAccelerator}). */
+    private final GraphAccelerator accelerator;
     // Adjacency snapshots (neighbor id + pre-resolved pair slot), built after the pair index.
     private final int[][] neighborIds;
     private final int[][] neighborPairSlots;
@@ -37,10 +38,6 @@ public final class MultiGraph {
     private final int[][] pairTypeCounts;         // parallel-edge count per type
     private final double[][][] pairWeightsByType; // per type, weights sorted descending
     private final double[] pairMaxExternalUtility; // max extOf over the types present
-    // One active ball membership view at a time (mining is single-threaded).
-    private final int[] ballMembershipStamp;
-    private int ballMembershipGeneration;
-
     /** (endpointX, endpointY, type) edge key with value semantics. */
     public record EdgeKey(int endpointX, int endpointY, int type) {
     }
@@ -52,7 +49,6 @@ public final class MultiGraph {
     public MultiGraph(int[] vertexLabels, Map<EdgeKey, double[]> edges) {
         this.vertexCount = vertexLabels.length;
         this.vertexLabels = vertexLabels.clone();
-        this.ballMembershipStamp = new int[vertexCount];
         this.boxedVertices = new Integer[vertexCount];
         for (int vertex = 0; vertex < vertexCount; vertex++) boxedVertices[vertex] = vertex;
         List<Set<Integer>> adjacency = new ArrayList<>(vertexCount);
@@ -138,6 +134,8 @@ public final class MultiGraph {
             verticesByLabel.computeIfAbsent(this.vertexLabels[vertex], label -> new ArrayList<>())
                     .add(vertex);
         }
+        accelerator = new GraphAccelerator(this.vertexLabels, neighborIds, neighborPairSlots,
+                pairTypes, this::maxExternalUtility);
     }
 
     private void insertPair(long key, int slot) {
@@ -214,35 +212,29 @@ public final class MultiGraph {
         return verticesByLabel.getOrDefault(label, List.of());
     }
 
+    /**
+     * Vertices labelled {@code label} with at least one {@code type} edge to a vertex
+     * labelled {@code neighborLabel}, in ascending order (read-only).
+     */
+    public int[] verticesWithNeighbor(int label, int type, int neighborLabel) {
+        return accelerator.verticesWithNeighbor(label, type, neighborLabel);
+    }
+
     /** BFS ball of radius {@code mer} around {@code center} (center included), cached. */
     public Set<Integer> ballVertices(int center, int mer) {
-        int[] cached = ballVertexArray(center, mer);
         Set<Integer> result = new HashSet<>();
-        for (int vertex : cached) result.add(vertex);
+        for (int vertex : accelerator.ballVertexArray(center, mer)) result.add(vertex);
         return result;
     }
 
     /** Cached ball vertices (read-only, do not modify). */
     public int[] ballVertexArray(int center, int mer) {
-        long key = ballKey(center, mer);
-        int[] cached = ballCache.get(key);
-        if (cached == null) {
-            Set<Integer> members = new HashSet<>();
-            members.add(center);
-            List<Integer> frontier = new ArrayList<>(List.of(center));
-            for (int radius = 0; radius < mer; radius++) {
-                List<Integer> nextFrontier = new ArrayList<>();
-                for (int vertex : frontier) {
-                    for (int neighbor : neighborIds[vertex]) {
-                        if (members.add(neighbor)) nextFrontier.add(neighbor);
-                    }
-                }
-                frontier = nextFrontier;
-            }
-            cached = members.stream().mapToInt(Integer::intValue).toArray();
-            ballCache.put(key, cached);
-        }
-        return cached;
+        return accelerator.ballVertexArray(center, mer);
+    }
+
+    /** Empties the ball caches, so that every mining run starts cold. */
+    public void clearBallCaches() {
+        accelerator.clearBallCaches();
     }
 
     /**
@@ -250,54 +242,22 @@ public final class MultiGraph {
      * cached vertex list. Only one view is active at a time; a nested call replaces it.
      */
     public int[] activateBallView(int center, int mer) {
-        int[] ball = ballVertexArray(center, mer);
-        if (++ballMembershipGeneration == Integer.MAX_VALUE) {
-            java.util.Arrays.fill(ballMembershipStamp, 0);
-            ballMembershipGeneration = 1;
-        }
-        for (int vertex : ball) ballMembershipStamp[vertex] = ballMembershipGeneration;
-        return ball;
+        return accelerator.activateBallView(center, mer);
     }
 
     /** True when {@code vertex} is inside the ball passed to the last {@link #activateBallView}. */
     public boolean isInActiveBall(int vertex) {
-        return ballMembershipStamp[vertex] == ballMembershipGeneration;
+        return accelerator.isInActiveBall(vertex);
     }
 
     /**
-     * Both ESV maxima of one image, computed in a single traversal of
-     * {@code ballVertices(center, mer)} exactly like the baseline
-     * {@code ValueCompute.segment}:
-     *
-     * <pre>
-     *   out[0] = max external utility over every edge inside the ball
-     *   out[1] = same, restricted to edges whose BOTH endpoint labels are &gt;= minLabel
-     * </pre>
-     *
-     * Both entries stay {@code -Infinity} when the ball contains no qualifying edge.
-     * Nothing is memoised: every pattern evaluation recomputes the values, as in the
-     * baseline, so all three bounds have the same per-evaluation cost and CEU differs from
-     * EU only by which edges feed the top-CMNI sum.
+     * Both ESV maxima of one image (all edges in the ball, and edges with both endpoint
+     * labels &gt;= {@code minLabel}); see {@link GraphAccelerator#ballMaxima}.
      *
      * @param out caller-supplied scratch pair, so this method allocates nothing
      */
     public void ballMaxima(int center, int mer, int minLabel, double[] out) {
-        int[] ball = activateBallView(center, mer);
-        double bestAll = Double.NEGATIVE_INFINITY;
-        double bestAtLeast = Double.NEGATIVE_INFINITY;
-        for (int vertex : ball) {
-            for (int neighbor : neighborIds[vertex]) {
-                if (vertex >= neighbor || !isInActiveBall(neighbor)) continue;
-                double utility = maxExternalUtility(vertex, neighbor);
-                if (utility > bestAll) bestAll = utility;
-                if (vertexLabels[vertex] >= minLabel && vertexLabels[neighbor] >= minLabel
-                        && utility > bestAtLeast) {
-                    bestAtLeast = utility;
-                }
-            }
-        }
-        out[0] = bestAll;
-        out[1] = bestAtLeast;
+        accelerator.ballMaxima(center, mer, minLabel, out);
     }
 
     /** True iff every (type,multiplicity) component of {@code edgeLabel} holds between x,y. */
@@ -466,10 +426,5 @@ public final class MultiGraph {
 
     private static long pairKey(int lowEndpoint, int highEndpoint) {
         return ((long) lowEndpoint << 32) | (highEndpoint & 0xffffffffL);
-    }
-
-    /** Cache key of one ball: (center, mer) packed into a long. */
-    private static long ballKey(int center, int mer) {
-        return ((long) center << 32) | (mer & 0xffffffffL);
     }
 }

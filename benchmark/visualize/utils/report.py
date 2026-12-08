@@ -7,7 +7,7 @@ Notebook chỉ cần 1 dòng để có tất cả::
     report = ReportViewer("benchmark/results/acsd/0519/runs.csv")
     report.coverage()      # dataset nào có MER / K / bound nào
     report.plot_all()      # mỗi dataset một panel, đủ mọi metric
-    report.summary()       # bảng peak memory / allocation theo dataset
+    report.summary()       # bảng peak memory theo dataset
 
 Toàn bộ phần "khó" (đọc CSV, metric phái sinh, layout, theme, export PNG+PDF)
 nằm trong class; ``utils.report_plots`` chỉ còn là lớp vẽ cấp thấp.
@@ -34,21 +34,16 @@ from .report_plots import (
 #: metric phái sinh — chỉ tính lại từ cột có sẵn trong ``runs.csv``
 DERIVED_METRICS: dict[str, tuple[str, str]] = {
     "throughput": ("Throughput (patterns/s)", "Throughput"),
-    "alloc_kb_per_pattern": ("Allocation per pattern (KB)", "Allocation per pattern"),
     "cpu_wall_ratio": ("CPU / wall ratio", "CPU efficiency"),
-    "alloc_over_peak": ("Allocated bytes / peak memory (×)", "Allocation churn"),
 }
 
 #: thứ tự vẽ mặc định của ``plot_all()``
 DEFAULT_METRICS: tuple[str, ...] = (
     "time_s",
     "mem_logger_mb",
-    "mem_mb",
     "patterns",
-    "throughput",
-    "alloc_kb_per_pattern",
-    "cpu_wall_ratio",
-    "alloc_over_peak",
+    # "throughput",
+    # "cpu_wall_ratio",
 )
 
 
@@ -138,12 +133,8 @@ class ReportViewer:
 
         if {"evaluated", "time_s"} <= set(df.columns):
             df["throughput"] = _div(df["evaluated"], df["time_s"])
-        if {"alloc_bytes", "evaluated"} <= set(df.columns):
-            df["alloc_kb_per_pattern"] = _div(df["alloc_bytes"], df["evaluated"]) / 1024
         if {"cpu_ms", "wall_ms"} <= set(df.columns):
             df["cpu_wall_ratio"] = _div(df["cpu_ms"], df["wall_ms"])
-        if {"alloc_bytes", "mem_logger_peak_bytes"} <= set(df.columns):
-            df["alloc_over_peak"] = _div(df["alloc_bytes"], df["mem_logger_peak_bytes"])
         return df
 
     @property
@@ -173,23 +164,15 @@ class ReportViewer:
         return self.df[cols].describe().T.round(2)
 
     def summary(self) -> pd.DataFrame:
-        """Bảng đối chiếu bộ nhớ theo dataset/MER/K/bound.
+        """Bảng bộ nhớ theo dataset/MER/K/bound.
 
         ``peak_memory`` = ``mem_logger_mb`` (convention SPMF MemoryLogger) —
-        con số dùng trong paper; ``peak_heap_mxbean`` và ``allocated`` chỉ tham khảo.
+        con số duy nhất về bộ nhớ trong paper.
         """
-        cols = [c for c in ("mem_logger_mb", "heap_mb", "mem_mb")
-                if c in self.df.columns]
+        cols = [c for c in ("mem_logger_mb",) if c in self.df.columns]
         keys = [k for k in (self.cfg.dataset, self.cfg.row, self.cfg.x, self.cfg.hue) if k]
         tbl = self.df.groupby(keys, observed=True)[cols].mean().round(1)
-        tbl = tbl.rename(columns={"mem_logger_mb": "peak_memory",
-                                  "heap_mb": "peak_heap_mxbean",
-                                  "mem_mb": "allocated"})
-        if {"allocated", "peak_memory"} <= set(tbl.columns):
-            tbl["alloc/peak_memory"] = (
-                tbl["allocated"] / tbl["peak_memory"].where(tbl["peak_memory"] > 0)
-            ).round(1)
-        return tbl
+        return tbl.rename(columns={"mem_logger_mb": "peak_memory"})
 
     # ---------------------------------------------------------------- hình
     def _target(self, name: str, suffix: str = "per_dataset"):
@@ -216,7 +199,7 @@ class ReportViewer:
         if caption is None:
             caption = (f"{short} theo {cfg.x_label or cfg.x.upper()}"
                        + (f" và {cfg.row_name or cfg.row.upper()}" if cfg.row else "")
-                       + f" — {self.n_datasets} dataset, mỗi dataset một panel.")
+                       + f" — {self.n_datasets} dataset")
 
         want_save = self.save if save is None else save
         fig, axes, stats = plot_dataset_grid(

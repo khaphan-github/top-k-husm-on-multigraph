@@ -103,7 +103,7 @@ def main() -> int:
         "MAX_M": axis("max_m", [None])[0],
         "MAX_V": axis("max_v", [None])[0],
         "MIN_UTIL": axis("min_util", [None])[0],
-        "MEM_LOGGER_MS": axis("mem_logger_ms", [0])[0],
+        "MEM_LOGGER_MS": axis("mem_logger_ms", [500])[0],
         "LOG_LEVEL": run.get("log_level", ""),
         "PROFILE": run.get("profile", ""),
     }

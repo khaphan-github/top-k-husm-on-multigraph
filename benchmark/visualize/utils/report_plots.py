@@ -42,25 +42,21 @@ GRID_COLOR = "#dcdcdc"
 #: metric column -> (ylabel, short title)
 METRICS = {
     "time_s": ("Runtime (s)", "Runtime"),
-    "mem_mb": ("Allocated memory (MB)", "Memory allocation"),
-    #: peak memory chính thức — convention SPMF MemoryLogger
+    #: bộ nhớ duy nhất của dự án — convention SPMF MemoryLogger
     #: (Runtime.totalMemory() - freeMemory(), không ép GC)
     "mem_logger_mb": ("Peak memory (MB)", "Peak memory (SPMF)"),
-    #: chỉ để tham khảo: peak của các JVM memory pool, không dùng trong paper
-    "heap_mb": ("Peak heap, JVM pools (MB)", "Peak heap (MXBean)"),
     "patterns": ("Evaluated patterns", "Evaluated patterns"),
 }
 
 NUMERIC_COLS = [
     "K", "mer", "nlabels", "theta", "evaluated", "expanded", "pruned",
-    "cpu_ms", "wall_ms", "alloc_bytes", "peak_heap_bytes", "peak_live_bytes",
+    "cpu_ms", "wall_ms",
     "mem_logger_peak_bytes", "mem_logger_interval_ms", "mem_logger_samples",
     "warmup", "repeats",
 ]
 
 REQUIRED_COLS = {
-    "dataset", "ieu_bound", "incremental_domains", "evaluated",
-    "wall_ms", "alloc_bytes", "peak_heap_bytes",
+    "dataset", "ieu_bound", "incremental_domains", "evaluated", "wall_ms",
 }
 
 _STYLE_APPLIED = False
@@ -98,8 +94,7 @@ def load_runs(csv_path, status_ok_only: bool = True,
               root: Path | str | None = None) -> pd.DataFrame:
     """Đọc một hoặc nhiều ``runs.csv`` và thêm các cột metric dễ đọc.
 
-    Cột thêm vào: ``time_s``, ``cpu_s``, ``mem_mb``, ``heap_mb``,
-    ``live_mb``, ``mem_logger_mb``, ``patterns``, ``variant``.
+    Cột thêm vào: ``time_s``, ``cpu_s``, ``mem_logger_mb``, ``patterns``, ``variant``.
     """
     paths = [resolve_path(p, root=root) for p in (
         csv_path if isinstance(csv_path, (list, tuple)) else [csv_path]
@@ -134,11 +129,6 @@ def load_runs(csv_path, status_ok_only: bool = True,
 
     runs["time_s"] = runs["wall_ms"] / 1e3
     runs["cpu_s"] = runs["cpu_ms"] / 1e3 if "cpu_ms" in runs.columns else np.nan
-    runs["mem_mb"] = runs["alloc_bytes"] / 2**20
-    runs["heap_mb"] = runs["peak_heap_bytes"] / 2**20
-    runs["live_mb"] = (
-        runs["peak_live_bytes"] / 2**20 if "peak_live_bytes" in runs.columns else np.nan
-    )
     runs["mem_logger_mb"] = (
         runs["mem_logger_peak_bytes"] / 2**20
         if "mem_logger_peak_bytes" in runs.columns else np.nan

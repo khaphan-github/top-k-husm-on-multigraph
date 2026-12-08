@@ -70,7 +70,8 @@ public final class MgOccurrences {
                 domain.addAll(parentImages.images(vertex));
             } else {
                 outer:
-                for (int graphVertex : graph.verticesWithLabel(vertexLabels[vertex])) {
+                for (int graphVertex : smallestPosting(graph, vertexLabels, vertex,
+                        neighbors[vertex])) {
                     for (Neighbor neighbor : neighbors[vertex]) {
                         if (!graph.hasNeighborMatching(graphVertex,
                                 vertexLabels[neighbor.vertex()], neighbor.edgeLabel())) {
@@ -136,6 +137,28 @@ public final class MgOccurrences {
         }
         MgProfile.end("occ");
         return new CMNITable(confirmedImages);
+    }
+
+    /**
+     * Candidates for {@code patternVertex}: the shortest index posting over all of its
+     * (neighbour label, edge type) constraints. Every valid image is in each posting, so
+     * the shortest one is a complete candidate list; the caller still checks them all.
+     */
+    private static int[] smallestPosting(MultiGraph graph, int[] vertexLabels, int patternVertex,
+                                         List<Neighbor> neighbors) {
+        int[] smallest = null;
+        for (Neighbor neighbor : neighbors) {
+            VecLabel edgeLabel = neighbor.edgeLabel();
+            for (int index = 0; index < edgeLabel.componentCount(); index++) {
+                int[] posting = graph.verticesWithNeighbor(vertexLabels[patternVertex],
+                        edgeLabel.component(index).type(), vertexLabels[neighbor.vertex()]);
+                if (smallest == null || posting.length < smallest.length) smallest = posting;
+            }
+        }
+        // a vertex without pattern edges has no constraint to index on
+        return smallest != null ? smallest
+                : graph.verticesWithLabel(vertexLabels[patternVertex]).stream()
+                        .mapToInt(Integer::intValue).toArray();
     }
 
     private static String formatColumnSizes(List<Set<Integer>> columns) {

@@ -20,11 +20,13 @@ import java.util.Random;
  *   src dst label1[,label2,...]
  * </pre>
  *
- * One line = one vertex pair; every comma-separated label becomes one parallel edge
- * of that type. Self loops are dropped and pairs are stored as (min,max). The file
- * carries no vertex labels and no weights, so labels are synthesized
- * ({@link VertexLabelMode}) and weights are drawn per parallel-edge instance:
- * log-normal(mu=3,sigma=1) or gaussian N(3,1) clipped at 1e-3.
+ * One line = one vertex pair; every comma-separated label is one interaction of that
+ * type. Self loops are dropped and pairs are stored as (min,max). The file carries no
+ * vertex labels and no weights, so labels are synthesized ({@link VertexLabelMode}) and
+ * weights are drawn per instance: log-normal(mu=3,sigma=1) or gaussian N(3,1) clipped
+ * at 1e-3. {@link #build} then merges same-type edges of a pair into one edge carrying
+ * their largest weight, so the mined multigraph has at most one edge per (pair, type).
+ * Degree-bucket labels still count the raw instances.
  */
 public final class MgGraphLoader {
 
@@ -239,9 +241,14 @@ public final class MgGraphLoader {
             typeIds.sort(null);
             for (int type : typeIds) {
                 int instanceCount = entry.getValue().get(type);
+                // Draw every instance first: the random stream, and therefore the external
+                // utility (max weight) of each type, does not depend on the merge.
+                double heaviest = Arrays.stream(
+                        drawWeights(random, weightDistribution, instanceCount))
+                        .max().getAsDouble();
                 edges.put(new MultiGraph.EdgeKey(entry.getKey().endpointX(),
                                 entry.getKey().endpointY(), type),
-                        drawWeights(random, weightDistribution, instanceCount));
+                        new double[] {heaviest});
             }
         }
         MultiGraph graph = new MultiGraph(loaded.vertexLabels(), edges);

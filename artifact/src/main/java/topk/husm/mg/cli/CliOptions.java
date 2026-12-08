@@ -113,11 +113,14 @@ final class CliOptions {
 
     /** Rejects the option spellings that were renamed or dropped, with a corrective message. */
     void rejectRemoved() {
-        for (String f : new String[] {"--R", "--bound", "--agg", "--model"}) {
+        for (String f : new String[] {"--R", "--bound", "--agg", "--model", "--live-sample-ms"}) {
             if (!values.containsKey(f)) continue;
-            String msg = f.equals("--R")
-                    ? "--R was renamed to --K (Top-K = number of patterns returned)"
-                    : f + " was removed; select the bound with --ieu-bound ivu|eu|ceu";
+            String msg = switch (f) {
+                case "--R" -> "--R was renamed to --K (Top-K = number of patterns returned)";
+                case "--live-sample-ms" -> "--live-sample-ms was removed; memory is measured only"
+                        + " by --mem-logger-ms (SPMF-style sampled used heap)";
+                default -> f + " was removed; select the bound with --ieu-bound ivu|eu|ceu";
+            };
             throw new IllegalArgumentException(msg);
         }
     }

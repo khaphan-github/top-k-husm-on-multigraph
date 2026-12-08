@@ -290,6 +290,7 @@ public final class MgHUSM {
     }
 
     private Result run() {
+        graph.clearBallCaches(); // P
         long startNanos = System.nanoTime();
         MemoryLogger memory = MemoryLogger.getInstance();
         memory.reset();
@@ -361,7 +362,7 @@ public final class MgHUSM {
         }
         result.stats.elapsedNanos = System.nanoTime() - startNanos;
         logSummary();
-        MgProfile.logReport("profile (per step: calls / wall_ms / alloc_MB); mode="
+        MgProfile.logReport("profile (per step: calls / wall_ms / cpu_ms); mode="
                 + MgProfile.mode());
         return result;
     }
@@ -379,9 +380,8 @@ public final class MgHUSM {
                 MemoryLogger.formatMemory(memory.getMaxMemory(), MemoryLogger.MemoryUnit.MB),
                 result.stats.elapsedNanos / 1e6);
         if (!MgLog.isDebug()) return;
-        MgLog.debug("memory: peak used=%s peak heap=%s",
-                MemoryLogger.formatMemory(memory.getMaxMemory(), MemoryLogger.MemoryUnit.MB),
-                MemoryLogger.formatPeakHeapUsage());
+        MgLog.debug("memory: peak used=%s",
+                MemoryLogger.formatMemory(memory.getMaxMemory(), MemoryLogger.MemoryUnit.MB));
         if (!config.enableTopK()) {
             MgLog.debug("top-k disabled: theta=minUtil=%.4f, %d entry(ies) retained",
                     config.minUtil(),

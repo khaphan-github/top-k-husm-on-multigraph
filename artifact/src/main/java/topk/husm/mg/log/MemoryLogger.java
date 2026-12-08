@@ -1,9 +1,5 @@
 package topk.husm.mg.log;
 
-import java.lang.management.ManagementFactory;
-import java.lang.management.MemoryPoolMXBean;
-import java.lang.management.MemoryType;
-import java.util.List;
 import java.util.Locale;
 
 /**
@@ -71,53 +67,6 @@ public class MemoryLogger {
         if (currentMemory > maxMemory) {
             maxMemory = currentMemory;
         }
-    }
-
-    /**
-     * Get peak heap memory usage across all memory pools.
-     *
-     * @return Peak heap usage in megabytes
-     */
-    public static double getPeakHeapUsage() {
-        double retVal = 0;
-        try {
-            List<MemoryPoolMXBean> pools = ManagementFactory.getMemoryPoolMXBeans();
-            double total = 0;
-            for (MemoryPoolMXBean memoryPoolMXBean : pools) {
-                if (memoryPoolMXBean.getType() == MemoryType.HEAP) {
-                    long peakUsed = memoryPoolMXBean.getPeakUsage().getUsed();
-                    total = total + peakUsed;
-                }
-            }
-            retVal = total / 1024 / 1024;
-        } catch (Throwable t) {
-            System.err.println("Exception in memory monitoring: " + t);
-        }
-        return retVal;
-    }
-
-    /**
-     * Get peak heap memory usage in specified unit.
-     *
-     * @param unit Memory unit (BYTES, KB, MB, GB, TB)
-     * @return Peak heap usage in specified unit
-     */
-    public static double getPeakHeapUsage(MemoryUnit unit) {
-        double retVal = 0;
-        try {
-            List<MemoryPoolMXBean> pools = ManagementFactory.getMemoryPoolMXBeans();
-            long total = 0;
-            for (MemoryPoolMXBean memoryPoolMXBean : pools) {
-                if (memoryPoolMXBean.getType() == MemoryType.HEAP) {
-                    long peakUsed = memoryPoolMXBean.getPeakUsage().getUsed();
-                    total = total + peakUsed;
-                }
-            }
-            retVal = convertBytes(total, unit);
-        } catch (Throwable t) {
-            System.err.println("Exception in memory monitoring: " + t);
-        }
-        return retVal;
     }
 
     /**
@@ -213,16 +162,6 @@ public class MemoryLogger {
     }
 
     /**
-     * Format peak heap usage as human-readable string.
-     *
-     * @return Formatted string with automatic unit
-     */
-    public static String formatPeakHeapUsage() {
-        long bytes = (long) (getPeakHeapUsage() * BYTES_PER_MB);
-        return formatBytes(bytes);
-    }
-
-    /**
      * Get memory statistics as a formatted string.
      *
      * @return Multi-line string with memory statistics
@@ -239,8 +178,7 @@ public class MemoryLogger {
         sb.append("  Used Memory : ").append(formatBytes(usedMemory)).append("\n");
         sb.append("  Free Memory : ").append(formatBytes(freeMemory)).append("\n");
         sb.append("  Total Memory: ").append(formatBytes(totalMemory)).append("\n");
-        sb.append("  Max Memory  : ").append(formatBytes(maxMemory)).append("\n");
-        sb.append("  Peak Heap   : ").append(formatPeakHeapUsage());
+        sb.append("  Max Memory  : ").append(formatBytes(maxMemory));
 
         return sb.toString();
     }

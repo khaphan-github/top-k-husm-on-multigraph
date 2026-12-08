@@ -18,7 +18,6 @@ import org.openjdk.jmh.annotations.Setup;
 import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.TearDown;
 import org.openjdk.jmh.annotations.Warmup;
-import org.openjdk.jmh.profile.GCProfiler;
 import org.openjdk.jmh.runner.Runner;
 import org.openjdk.jmh.runner.options.CommandLineOptions;
 import org.openjdk.jmh.runner.options.Options;
@@ -100,7 +99,6 @@ public class DataMiningBenchmark {
         Options opt = new OptionsBuilder()
                 .parent(new CommandLineOptions(args))
                 .include(DataMiningBenchmark.class.getSimpleName())
-                .addProfiler(GCProfiler.class)
                 .build();
         new Runner(opt).run();
     }

@@ -14,9 +14,9 @@ import topk.husm.mg.log.MgLog;
  * trace all share one definition.
  *
  * <p>This metric is <em>sampled</em> used heap (garbage included), not live set and not
- * allocation volume. It complements {@code MgBenchOne}'s JVM-maintained
- * {@code peak_heap_bytes} and exact {@code alloc_bytes}; do not mix the definitions in
- * a paper.
+ * allocation volume. It is the single memory measurement of the CLI entry points
+ * ({@code mem_logger_peak_bytes} in {@code MgBenchOne}); no other heap or allocation counter
+ * is reported from {@code cli}.
  *
  * <p>Sampling runs on a daemon thread and never calls {@code System.gc()}, so it can stay
  * enabled while timing. At TRACE level every sample is logged with its human-readable peak;
@@ -75,9 +75,8 @@ final class MemLoggerSampler implements Runnable {
         samples++;
         long peak = peakBytes();
         if (MgLog.isDebug()) {
-            MgLog.debug("memory sampler: peak=%s peakHeap=%s samples=%d interval=%dms",
-                    MemoryLogger.formatBytes(peak), MemoryLogger.formatPeakHeapUsage(),
-                    samples, intervalMs);
+            MgLog.debug("memory sampler: peak=%s samples=%d interval=%dms",
+                    MemoryLogger.formatBytes(peak), samples, intervalMs);
         }
         return peak;
     }

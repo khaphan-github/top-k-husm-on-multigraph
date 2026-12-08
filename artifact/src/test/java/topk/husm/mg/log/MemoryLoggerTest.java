@@ -51,12 +51,10 @@ class MemoryLoggerTest {
     }
 
     @Test
-    void reportsCurrentAndPeakHeapAsNonNegativeValues() {
+    void reportsCurrentMemoryAsPositiveValues() {
         assertTrue(MemoryLogger.getCurrentMemoryBytes() > 0);
         assertTrue(MemoryLogger.getCurrentMemory(MemoryLogger.MemoryUnit.MB) > 0);
-        assertTrue(MemoryLogger.getPeakHeapUsage() >= 0);
-        assertTrue(MemoryLogger.getPeakHeapUsage(MemoryLogger.MemoryUnit.BYTES) >= 0);
         assertNotNull(MemoryLogger.getMemoryStats());
-        assertTrue(MemoryLogger.getMemoryStats().contains("Peak Heap"));
+        assertTrue(MemoryLogger.getMemoryStats().contains("Used Memory"));
     }
 }

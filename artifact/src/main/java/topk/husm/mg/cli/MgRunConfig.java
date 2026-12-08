@@ -7,31 +7,19 @@ import topk.husm.mg.mining.MgHUSM;
 import java.nio.file.Path;
 
 /**
- * Fully resolved configuration of one mining run.
+ * Fully resolved configuration of one benchmark run.
  *
- * <p>Every CLI string has already been parsed, validated and given its default here, so the
- * run pipeline and the report writer only see typed values. The two entry points differ only
- * in the {@link Mode}, which decides whether the search is driven by {@code K} (Top-K with a
- * dynamic threshold {@code theta}) or by a fixed {@code minUtil} floor.
- *
- * @param reportPrefix file-name prefix of the auto-named {@code --out} report
+ * <p>Every CLI string has already been parsed, validated and given its default here, so
+ * {@link MgBenchOne} only sees typed values.
  */
 record MgRunConfig(String dataset, Path edgesFile, int k, int mer, int nlabels,
                    VertexLabelMode labelMode, long seed, String weight, MgBoundType boundType,
                    boolean incrementalDomains, boolean enableTopK, double minUtil, boolean prune,
-                   int maxMultiplicity, int maxVertices, String reportPrefix) {
+                   int maxMultiplicity, int maxVertices) {
 
-    /** Which search variant an entry point drives. */
-    enum Mode {
-        /** Top-K: keep the K best patterns, prune against the dynamic threshold. */
-        TOPK,
-        /** min-util: keep every pattern with {@code u >= minUtil}. */
-        MINUTIL
-    }
-
-    /** Resolves {@code opt} for the requested mode. */
-    static MgRunConfig of(CliOptions opt, Mode mode) {
-        boolean enableTopK = mode == Mode.TOPK && topKEnabled(opt);
+    /** Resolves {@code opt}. */
+    static MgRunConfig of(CliOptions opt) {
+        boolean enableTopK = topKEnabled(opt);
         double minUtil = minUtil(opt);
         int k = enableTopK ? opt.intValue("--K", 10) : opt.intValue("--K", 0);
         return new MgRunConfig(
@@ -51,8 +39,7 @@ record MgRunConfig(String dataset, Path edgesFile, int k, int mer, int nlabels,
                 // --noprune (mining CLI) and --prune false (benchmark CLI) mean the same.
                 !opt.has("--noprune") && opt.boolValue("--prune", true),
                 opt.intValue("--max-m", Integer.MAX_VALUE),
-                opt.intValue("--max-v", Integer.MAX_VALUE),
-                mode == Mode.TOPK ? "mg-topk" : "mg-minutil");
+                opt.intValue("--max-v", Integer.MAX_VALUE));
     }
 
     /** The mining engine configuration matching this run. */
@@ -68,8 +55,7 @@ record MgRunConfig(String dataset, Path edgesFile, int k, int mer, int nlabels,
     }
 
     /**
-     * Minimum utility; {@code --minutil} is accepted as an alias. 0 means "no threshold",
-     * which is also what min-util mode uses when the flag is omitted.
+     * Minimum utility; {@code --minutil} is accepted as an alias. 0 means "no threshold".
      */
     private static double minUtil(CliOptions opt) {
         String raw = opt.value("--min-util", opt.value("--minutil", "0"));

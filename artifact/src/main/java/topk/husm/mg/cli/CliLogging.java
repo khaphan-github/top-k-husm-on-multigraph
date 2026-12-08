@@ -22,7 +22,7 @@ import java.util.Map;
  *   --log-level LEVEL     explicit level, wins over the convenience flags
  *   --log-file FILE       append log lines to FILE instead of stderr
  *   --profile [off|wall|full]
- *                         per-step wall/CPU time and allocated bytes (default full)
+ *                         per-step wall and CPU time (default full)
  * </pre>
  *
  * The environment variable {@code MG_LOG_LEVEL} is honoured by default when no flag is given.
