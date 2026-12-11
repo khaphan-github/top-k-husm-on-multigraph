@@ -22,7 +22,7 @@ SELF=$(readlink -f "${BASH_SOURCE[0]}")
 cd "$(dirname "$SELF")/../.."
 
 CONFIG=${CONFIG:-benchmark/runner/benchmark.yaml}
-HEADER="cell,timestamp,status,dataset,K,mer,nlabels,wdist,label_mode,ieu_bound,incremental_domains,evaluated,expanded,pruned,theta,cpu_ms,wall_ms,mem_logger_peak_bytes,mem_logger_interval_ms,mem_logger_samples,warmup,repeats"
+HEADER="cell,timestamp,status,dataset,K,mer,nlabels,wdist,label_mode,ieu_bound,incremental_domains,evaluated,expanded,pruned,theta,cpu_ms,wall_ms,mem_logger_peak_bytes,mem_logger_interval_ms,mem_logger_samples,warmup,repeats,mem_live_bytes"
 
 command -v java >/dev/null || { echo "error: java not on PATH" >&2; exit 1; }
 command -v jq   >/dev/null || { echo "error: jq is required" >&2; exit 1; }
@@ -105,7 +105,7 @@ trap on_signal INT TERM HUP
 SETTINGS=$(python3 benchmark/runner/config.py "$CONFIG") || exit 1
 eval "$SETTINGS"
 
-JAVA_OPTS="${BENCH_JAVA_OPTS:-${HEAP:+-Xmx$HEAP}}"
+JAVA_OPTS="${BENCH_JAVA_OPTS:-${HEAP:+-Xms$HEAP -Xmx$HEAP}}"  # Xms=Xmx: no heap resizing during a run
 CSV=$OUT/runs.csv
 LOGS=$OUT/logs
 LOG=$LOGS/benchmark.log
@@ -232,10 +232,10 @@ append_row() { # cell, timestamp, status, json-file ("" for a failed run), datas
       [$c,$t,$s,.dataset,.K,.mer,.nlabels,.wdist,.label_mode,.ieu_bound,
        .incremental_domains,.evaluated,.expanded,.pruned,.theta,.cpu_ms,.wall_ms,
        .mem_logger_peak_bytes,.mem_logger_interval_ms,.mem_logger_samples,
-       .warmup,.repeats] | @csv' "$src" >> "$CSV"
+       .warmup,.repeats,.mem_live_bytes] | @csv' "$src" >> "$CSV"
   else
     flock "$LOCK" jq -rn --arg c "$cell" --arg t "$ts" --arg s "$status" --arg d "$ds" \
-      '([$c,$t,$s,$d] + [range(18) | ""]) | @csv' >> "$CSV"
+      '([$c,$t,$s,$d] + [range(19) | ""]) | @csv' >> "$CSV"
   fi
 }
 

@@ -286,3 +286,4 @@ python3 benchmark/validator/validate_reports.py benchmark/results/reports \
 #   benchmark/visualize/report_viewer.ipynb  (đọc runs.csv -> bảng + hình)
 #   benchmark/visualize/graph_viewer.ipynb   (xem multigraph)
 ```
+sudo swapoff -a

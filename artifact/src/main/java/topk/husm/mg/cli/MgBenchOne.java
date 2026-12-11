@@ -70,6 +70,7 @@ public final class MgBenchOne {
         double[] wallMsAll = new double[repeats];
         long[] memLoggerPeakAll = new long[repeats];
         long[] memLoggerSamplesAll = new long[repeats];
+        long[] memLiveAll = new long[repeats];
         for (int i = 0; i < warmup + repeats; i++) {
             long cpuBefore = bean.getCurrentThreadCpuTime(); // ns
             long wallBefore = System.nanoTime();
@@ -94,6 +95,10 @@ public final class MgBenchOne {
                 wallMsAll[r] = (wallAfter - wallBefore) / 1e6;
                 memLoggerPeakAll[r] = memLoggerPeak;
                 memLoggerSamplesAll[r] = memLoggerSamples;
+                // Live set after a full GC, taken AFTER the timed section (cpu/wall already
+                // captured). Unlike the sampled peak it does not depend on where the GC
+                // happened to run, and the GC also clears the heap before the next repeat.
+                memLiveAll[r] = liveHeapBytesAfterGc();
                 MgLog.debug("iteration %d/%d: cpu=%.1fms wall=%.1fms memLoggerPeak=%d"
                                 + " memLoggerSamples=%d"
                                 + " evaluated=%d expanded=%d pruned=%d theta=%.4f",
@@ -110,18 +115,20 @@ public final class MgBenchOne {
         // grows with the number of samples, which is why it drifted between runs.)
         long memLoggerPeak = medianLong(memLoggerPeakAll);
         long memLoggerSamples = medianLong(memLoggerSamplesAll);
+        long memLive = medianLong(memLiveAll);
 
         String json = String.format(Locale.ROOT,
                 "{\"dataset\":\"%s\",\"K\":%d,\"enable_top_k\":%s,\"min_util\":%.4f,\"mer\":%d,\"nlabels\":%d,\"wdist\":\"%s\",\"label_mode\":\"%s\",\"ieu_bound\":\"%s\",\"incremental_domains\":%s,\"max_m\":%d,\"max_v\":%d,\"evaluated\":%d,"
                         + "\"expanded\":%d,\"pruned\":%d,\"theta\":%.4f,\"cpu_ms\":%.2f,\"wall_ms\":%.2f,"
                         + "\"mem_logger_peak_bytes\":%d,\"mem_logger_interval_ms\":%d,\"mem_logger_samples\":%d,"
+                        + "\"mem_live_bytes\":%d,"
                         + "\"warmup\":%d,\"repeats\":%d}",
                 dataset, k, enableTopK, minUtil, mer, nlabels, wdist, labelMode, boundType,
                 incrementalDomains, maxMultiplicity, maxVertices,
                 last.stats.evaluated, last.stats.expanded, last.stats.pruned,
                 last.stats.finalThreshold,
                 cpuMs, wallMs,
-                memLoggerPeak, memLoggerMs, memLoggerSamples, warmup, repeats);
+                memLoggerPeak, memLoggerMs, memLoggerSamples, memLive, warmup, repeats);
         System.out.println(json);
         if (reportFile != null) {
             MgReport.write(reportFile, json + System.lineSeparator());
@@ -146,6 +153,13 @@ public final class MgBenchOne {
      * SPMF-style sampler interval. Default 10 ms so every run reports memory; {@code 0} turns
      * the sampler off; bare {@code --mem-logger} also means 10 ms.
      */
+    /** Heap in use after a full GC: the live set, not the garbage-inclusive sampled peak. */
+    private static long liveHeapBytesAfterGc() {
+        Runtime rt = Runtime.getRuntime();
+        System.gc();
+        return rt.totalMemory() - rt.freeMemory();
+    }
+
     private static long memLoggerMs(CliOptions opt) {
         String value = opt.value("--mem-logger-ms");
         if (value == null && opt.has("--mem-logger")) value = "10";

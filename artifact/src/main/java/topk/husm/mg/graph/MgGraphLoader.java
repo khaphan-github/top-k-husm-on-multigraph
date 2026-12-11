@@ -241,8 +241,10 @@ public final class MgGraphLoader {
             typeIds.sort(null);
             for (int type : typeIds) {
                 int instanceCount = entry.getValue().get(type);
-                // Draw every instance first: the random stream, and therefore the external
-                // utility (max weight) of each type, does not depend on the merge.
+                // Parallel edges with the same type collapse into ONE edge per (pair, type):
+                // "c,c" between a and b is a single edge of type c. Every instance still
+                // draws its weight, so the random stream does not depend on the merge, and
+                // the edge keeps the heaviest instance weight (the external utility of type c).
                 double heaviest = Arrays.stream(
                         drawWeights(random, weightDistribution, instanceCount))
                         .max().getAsDouble();
