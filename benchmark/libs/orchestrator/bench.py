@@ -128,7 +128,17 @@ class Worker:
                     print(f"[{self.lane.name}] {status}: {cell.id}", flush=True)
 
 
-def serve(cfg: config.Config, run: Run) -> int:
+def plot_loop(cfg_path: str, run: Run, every_min: float, finished: threading.Event) -> None:
+    """Redraw the plots every `every_min` minutes and once more when the run ends."""
+    cmd = ["nice", "-n", "19", sys.executable, "-m", "benchmark.libs.orchestrator.plot_job",
+           run.id, "--config", cfg_path]   # low priority: never compete with the JVMs
+    log = (run.logs / "plots.log").open("a")
+    while not finished.wait(every_min * 60):
+        subprocess.run(cmd, stdout=log, stderr=log)
+    subprocess.run(cmd, stdout=log, stderr=log)
+
+
+def serve(cfg: config.Config, run: Run, cfg_path: str) -> int:
     """Foreground orchestrator: runs every lane to the end (or until stopped)."""
     stop, procs = threading.Event(), set()
 
@@ -148,6 +158,11 @@ def serve(cfg: config.Config, run: Run) -> int:
     todo = sum(run.status(c.id) not in TERMINAL for lane in cfg.lanes for c in lane.cells)
     print(f"run {run.id}: {total} cells, {total - todo} finished, {todo} to run, "
           f"lanes: {', '.join(f'{l.name}[cpus={l.cpus or 'all'}]' for l in cfg.lanes)}", flush=True)
+    finished = threading.Event()
+    plotter = None
+    if (every := cfg.run.get("plot_every_min", 15)):
+        plotter = threading.Thread(target=plot_loop, args=(cfg_path, run, every, finished))
+        plotter.start()
     try:
         with ThreadPoolExecutor(len(cfg.lanes)) as pool:
             for future in [pool.submit(Worker(cfg, lane, run, stop, procs)) for lane in cfg.lanes]:
@@ -155,6 +170,9 @@ def serve(cfg: config.Config, run: Run) -> int:
     finally:
         run.pidfile.unlink(missing_ok=True)
         run.export_csv()
+        finished.set()
+        if plotter:
+            plotter.join()
     if stop.is_set():
         print("stopped; finished cells are kept, resume with: run_benchmark.sh --resume", flush=True)
         return 130
@@ -186,7 +204,7 @@ def cmd_start(args) -> int:
 
     if args.foreground:
         record_start(args.config, run)
-        return serve(cfg, run)
+        return serve(cfg, run, args.config)
     log = (run.logs / "orchestrator.log").open("a")
     subprocess.Popen([sys.executable, "-m", __spec__.name, "--config", args.config, "start", "--foreground",
                       "--resume", run.id], stdout=log, stderr=log, stdin=subprocess.DEVNULL,

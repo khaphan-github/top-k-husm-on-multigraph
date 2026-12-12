@@ -4,3 +4,4 @@ ipykernel>=6.29,<7
 pandas>=2.2
 scipy
 pyyaml
+pyTelegramBotAPI>=4.20

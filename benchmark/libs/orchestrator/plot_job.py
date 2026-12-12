@@ -5,8 +5,9 @@
     plot_job.py RUN_ID     one run
     plot_job.py --all      every run
 
-Plots go to <run>/plots/. A run is redrawn only when its runs.csv changed since
-the last drawing, and overlapping invocations (cron) are skipped.
+Plots go to <run>/plots/. Started automatically by bench.py every `run.plot_every_min`
+minutes and when the run ends; run it by hand for any other run. A run is redrawn only
+when its runs.csv changed since the last drawing, and overlapping invocations are skipped.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ import matplotlib
 matplotlib.use("Agg")
 
 import benchmark.libs.orchestrator.config as config  # noqa: E402
+from benchmark.libs.orchestrator.notify import send_report  # noqa: E402
 from benchmark.libs.orchestrator.store import Run  # noqa: E402
 from benchmark.libs.visualize.utils.report import ReportViewer  # noqa: E402
 
@@ -59,6 +61,8 @@ def main() -> int:
         runs = Run.all(root) if args.all else [Run.find(root, args.run_id)]
         for run in runs:
             print(f"{run.id}: {draw(run)}")
+            if (run.dir / "plots" / ".stamp").exists():
+                print(f"{run.id}: {send_report(run, run.dir / 'plots')}")
     return 0
 
 

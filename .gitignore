@@ -6,3 +6,6 @@ __pycache__/
 benchmark/results/*
 .metals
 .vscode
+
+# secrets (Telegram bot token)
+benchmark/.env
