@@ -75,7 +75,7 @@ public class DataMiningBenchmark {
         Path edgesFile = Path.of("../../../../realistic-dataset/processed", dataset + ".txt");
         graph = MgGraphLoader.build(edgesFile, nlabels, 42, wdist,
                 VertexLabelMode.from(labelMode));
-        cfg = new MgHUSM.Config(K, mer, true, false, maxM, maxV,
+        cfg = TestConfig.of(K, mer, true, false, maxM, maxV,
                 MgBoundType.from(ieuBound), true);
     }
 

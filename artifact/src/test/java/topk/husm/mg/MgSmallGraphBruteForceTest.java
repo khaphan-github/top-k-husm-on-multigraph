@@ -113,7 +113,7 @@ class MgSmallGraphBruteForceTest {
                 }
 
                 MgHUSM.Result full = MgHUSM.mine(ng.g(),
-                        new MgHUSM.Config(1_000_000_000, mer, false, true));
+                        TestConfig.of(1_000_000_000, mer, false, true));
                 Map<String, MgHUSM.Row> byCode = new HashMap<>();
                 for (MgHUSM.Row row : full.rows) byCode.put(row.dfsCode().key(), row);
                 for (MgHUSM.Row row : full.rows) {
@@ -183,9 +183,9 @@ class MgSmallGraphBruteForceTest {
         int runs = 0;
         for (int mer : new int[] {1, 2}) {
             for (int k : new int[] {1, 3, 10}) {
-                MgHUSM.Result on = MgHUSM.mine(f8.g(), new MgHUSM.Config(
+                MgHUSM.Result on = MgHUSM.mine(f8.g(), TestConfig.of(
                         k, mer, true, false, 3, 4, MgBoundType.EU, true));
-                MgHUSM.Result off = MgHUSM.mine(f8.g(), new MgHUSM.Config(
+                MgHUSM.Result off = MgHUSM.mine(f8.g(), TestConfig.of(
                         k, mer, true, false, 3, 4, MgBoundType.EU, false));
                 assertEquals(MgHUSM.topkSet(on), MgHUSM.topkSet(off), "F8 mer=" + mer + " K=" + k);
                 assertEquals(on.stats.evaluated, off.stats.evaluated);
@@ -239,9 +239,9 @@ class MgSmallGraphBruteForceTest {
     void topCmnIeu_f8HasExpectedValues() {
         MultiGraph g = topCmnIeuFixture().g();
         MgHUSM.Result full = MgHUSM.mine(g,
-                new MgHUSM.Config(1_000_000_000, 1, false, true, 3, 4, MgBoundType.IVU));
+                TestConfig.of(1_000_000_000, 1, false, true, 3, 4, MgBoundType.IVU));
         MgHUSM.Result top = MgHUSM.mine(g,
-                new MgHUSM.Config(1_000_000_000, 1, false, true, 3, 4, MgBoundType.EU));
+                TestConfig.of(1_000_000_000, 1, false, true, 3, 4, MgBoundType.EU));
         MgHUSM.Row fullRow = findPattern(full, 4, 2, 1, 8.0);
         MgHUSM.Row topRow = findPattern(top, 4, 2, 1, 8.0);
         assertNotNull(fullRow);
@@ -258,9 +258,9 @@ class MgSmallGraphBruteForceTest {
         for (NamedGraph ng : List.of(f8)) {
             for (int k : new int[] {1, 3, 20}) {
                 MgHUSM.Result un = MgHUSM.mine(ng.g(),
-                        new MgHUSM.Config(k, 1, false, false, 3, 4, MgBoundType.EU));
+                        TestConfig.of(k, 1, false, false, 3, 4, MgBoundType.EU));
                 MgHUSM.Result pr = MgHUSM.mine(ng.g(),
-                        new MgHUSM.Config(k, 1, true, false, 3, 4, MgBoundType.EU));
+                        TestConfig.of(k, 1, true, false, 3, 4, MgBoundType.EU));
                 assertEquals(MgHUSM.topkSet(un), MgHUSM.topkSet(pr), "F8 K=" + k);
                 runs++;
             }
@@ -269,10 +269,10 @@ class MgSmallGraphBruteForceTest {
             MultiGraph g = MgTestGraphs.randomData(seed, 3, 2, 2, 0, 2, 2);
             for (int k : new int[] {1, 3, 10}) {
                 MgHUSM.Result un = MgHUSM.mine(g,
-                        new MgHUSM.Config(k, 1, false, false, g.allWeightsFlat().length,
+                        TestConfig.of(k, 1, false, false, g.allWeightsFlat().length,
                                 g.vertexCount(), MgBoundType.EU));
                 MgHUSM.Result pr = MgHUSM.mine(g,
-                        new MgHUSM.Config(k, 1, true, false, g.allWeightsFlat().length,
+                        TestConfig.of(k, 1, true, false, g.allWeightsFlat().length,
                                 g.vertexCount(), MgBoundType.EU));
                 assertEquals(MgHUSM.topkSet(un), MgHUSM.topkSet(pr), "random3 seed=" + seed + " K=" + k);
                 runs++;
@@ -305,7 +305,7 @@ class MgSmallGraphBruteForceTest {
             }
 
             MgHUSM.Result top = MgHUSM.mine(ng.g(),
-                    new MgHUSM.Config(1_000_000_000, mer, false, true, maxM, maxV,
+                    TestConfig.of(1_000_000_000, mer, false, true, maxM, maxV,
                             MgBoundType.EU));
             for (MgHUSM.Row row : top.rows) {
                 if (row.support() == 0) continue;
@@ -322,7 +322,7 @@ class MgSmallGraphBruteForceTest {
             }
 
             MgHUSM.Result ceu = MgHUSM.mine(ng.g(),
-                    new MgHUSM.Config(1_000_000_000, mer, false, true, maxM, maxV,
+                    TestConfig.of(1_000_000_000, mer, false, true, maxM, maxV,
                             MgBoundType.CEU));
             for (MgHUSM.Row row : ceu.rows) {
                 if (row.support() == 0) continue;
@@ -340,7 +340,7 @@ class MgSmallGraphBruteForceTest {
         int edges = 0;
         for (int mer : new int[] {1, 2, 3}) {
             MgHUSM.Result top = MgHUSM.mine(ng.g(),
-                    new MgHUSM.Config(1_000_000_000, mer, false, true, maxM, maxV,
+                    TestConfig.of(1_000_000_000, mer, false, true, maxM, maxV,
                             MgBoundType.EU));
             Map<String, MgHUSM.Row> byCode = new HashMap<>();
             for (MgHUSM.Row row : top.rows) byCode.put(row.dfsCode().key(), row);
@@ -388,7 +388,7 @@ class MgSmallGraphBruteForceTest {
         Map<String, OraclePattern> expected = oraclePatterns(g, mer, maxM, maxV);
 
         MgHUSM.Result full = MgHUSM.mine(g,
-                new MgHUSM.Config(1_000_000_000, mer, false, true, maxM, maxV));
+                TestConfig.of(1_000_000_000, mer, false, true, maxM, maxV));
         Map<String, MgHUSM.Row> actual = new HashMap<>();
         Set<String> codeKeys = new HashSet<>();
         for (MgHUSM.Row row : full.rows) {
@@ -424,14 +424,14 @@ class MgSmallGraphBruteForceTest {
         if (topK > 0) {
             Map<String, Double> expectedTop = expectedTop(expected.values(), topK);
             MgHUSM.Result unpruned = MgHUSM.mine(g,
-                    new MgHUSM.Config(topK, mer, false, false, maxM, maxV));
+                    TestConfig.of(topK, mer, false, false, maxM, maxV));
             assertEquals(expectedTop.keySet(), MgHUSM.topkSet(unpruned).keySet(),
                     ctx + " top-" + topK + " key set (unpruned)");
             assertSameUtilities(expectedTop, MgHUSM.topkSet(unpruned),
                     ctx + " top-" + topK + " (unpruned)");
 
             MgHUSM.Result pruned = MgHUSM.mine(g,
-                    new MgHUSM.Config(topK, mer, true, false, maxM, maxV));
+                    TestConfig.of(topK, mer, true, false, maxM, maxV));
             assertEquals(expectedTop.keySet(), MgHUSM.topkSet(pruned).keySet(),
                     ctx + " top-" + topK + " key set (pruned)");
             assertSameUtilities(expectedTop, MgHUSM.topkSet(pruned),
@@ -439,8 +439,8 @@ class MgSmallGraphBruteForceTest {
         }
 
         // Pruning must never change the result, even when the K-th value is tied.
-        MgHUSM.Result unpruned3 = MgHUSM.mine(g, new MgHUSM.Config(3, mer, false, false, maxM, maxV));
-        MgHUSM.Result pruned3 = MgHUSM.mine(g, new MgHUSM.Config(3, mer, true, false, maxM, maxV));
+        MgHUSM.Result unpruned3 = MgHUSM.mine(g, TestConfig.of(3, mer, false, false, maxM, maxV));
+        MgHUSM.Result pruned3 = MgHUSM.mine(g, TestConfig.of(3, mer, true, false, maxM, maxV));
         assertEquals(MgHUSM.topkSet(unpruned3), MgHUSM.topkSet(pruned3),
                 ctx + " prune=true vs prune=false");
     }

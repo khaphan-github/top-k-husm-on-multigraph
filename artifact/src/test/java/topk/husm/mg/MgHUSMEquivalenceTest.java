@@ -33,7 +33,7 @@ class MgHUSMEquivalenceTest {
             MultiGraph g = MgTestGraphs.randomData(seed, 3, 2, 2, 0, 2, 2);
             int k = 3;
             MgHUSM.Result full = MgHUSM.mine(g,
-                    new MgHUSM.Config(1_000_000_000, 1, false));
+                    TestConfig.of(1_000_000_000, 1, false));
             Set<String> tree = new HashSet<>();
             for (MgHUSM.Row row : full.rows) {
                 if (row.support() > 0 && row.multiplicity() <= k) {
@@ -63,7 +63,7 @@ class MgHUSMEquivalenceTest {
     void v3_minCodeInvariantOnMinedPatterns() {
         MultiGraph g = MgTestGraphs.randomData(7, 3, 2, 2, 0, 2, 2);
         MgHUSM.Result full = MgHUSM.mine(g,
-                new MgHUSM.Config(1_000_000_000, 1, false));
+                TestConfig.of(1_000_000_000, 1, false));
         java.util.Random random = new java.util.Random(99);
         int checked = 0;
         for (MgHUSM.Row row : full.rows) {
@@ -104,7 +104,7 @@ class MgHUSMEquivalenceTest {
             MultiGraph g = MgTestGraphs.randomData(seed, 3, 2, 2, 0, 2, 2);
             for (int mer : MERS) {
                 MgHUSM.Result full = MgHUSM.mine(g,
-                        new MgHUSM.Config(1_000_000_000, mer, false));
+                        TestConfig.of(1_000_000_000, mer, false));
                 for (MgHUSM.Row row : full.rows) {
                     MgBruteForce.Pattern pattern = toBfPattern(row.dfsCode());
                     MgBruteForce.EvalExt expected = MgBruteForce.evaluateExt(g, pattern, mer);
@@ -128,7 +128,7 @@ class MgHUSMEquivalenceTest {
             MultiGraph g = MgTestGraphs.randomData(seed, 3, 2, 2, 0, 2, 2);
             for (int mer : MERS) {
                 MgHUSM.Result full = MgHUSM.mine(g,
-                        new MgHUSM.Config(1_000_000_000, mer, false));
+                        TestConfig.of(1_000_000_000, mer, false));
                 Map<String, Double> boundByParentKey = new HashMap<>();
                 for (MgHUSM.Row row : full.rows) {
                     boundByParentKey.put(row.dfsCode().key(), row.bound());
@@ -156,9 +156,9 @@ class MgHUSMEquivalenceTest {
             for (int mer : MERS) {
                 for (int rr : new int[] {1, 2, 5, 20}) {
                     MgHUSM.Result un = MgHUSM.mine(g,
-                            new MgHUSM.Config(rr, mer, false));
+                            TestConfig.of(rr, mer, false));
                     MgHUSM.Result pr = MgHUSM.mine(g,
-                            new MgHUSM.Config(rr, mer, true));
+                            TestConfig.of(rr, mer, true));
                     assertEquals(MgHUSM.topkSet(un), MgHUSM.topkSet(pr),
                             "ext seed=" + seed + " mer=" + mer + " K=" + rr);
                     runs++;
@@ -175,10 +175,10 @@ class MgHUSMEquivalenceTest {
         for (long seed : SEEDS) {
             MultiGraph g = MgTestGraphs.randomData(seed, 3, 2, 2, 0, 2, 2);
             for (int mer : MERS) {
-                MgHUSM.Result all = MgHUSM.mine(g, new MgHUSM.Config(
+                MgHUSM.Result all = MgHUSM.mine(g, TestConfig.of(
                         1_000_000_000, mer, false, false, Integer.MAX_VALUE,
                         Integer.MAX_VALUE, MgBoundType.IVU, true));
-                MgHUSM.Result noTopK = MgHUSM.mine(g, new MgHUSM.Config(
+                MgHUSM.Result noTopK = MgHUSM.mine(g, TestConfig.of(
                         1, mer, false, false, Integer.MAX_VALUE,
                         Integer.MAX_VALUE, MgBoundType.IVU, true, false));
                 assertEquals(0.0, noTopK.stats.finalThreshold, "seed=" + seed + " mer=" + mer);
@@ -197,12 +197,12 @@ class MgHUSMEquivalenceTest {
         for (long seed : SEEDS) {
             MultiGraph g = MgTestGraphs.randomData(seed, 3, 2, 2, 0, 2, 2);
             for (int mer : MERS) {
-                MgHUSM.Result all = MgHUSM.mine(g, new MgHUSM.Config(
+                MgHUSM.Result all = MgHUSM.mine(g, TestConfig.of(
                         1, mer, false, false, Integer.MAX_VALUE, Integer.MAX_VALUE,
                         MgBoundType.IVU, true, false, 0));
                 Map<String, Double> full = MgHUSM.topkSet(all);
                 for (double minUtil : new double[] {4.0, 6.0}) {
-                    MgHUSM.Result cut = MgHUSM.mine(g, new MgHUSM.Config(
+                    MgHUSM.Result cut = MgHUSM.mine(g, TestConfig.of(
                             1, mer, true, false, Integer.MAX_VALUE, Integer.MAX_VALUE,
                             MgBoundType.IVU, true, false, minUtil));
                     Map<String, Double> expected = new HashMap<>();

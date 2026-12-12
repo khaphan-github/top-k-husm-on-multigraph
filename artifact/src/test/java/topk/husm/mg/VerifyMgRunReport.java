@@ -147,7 +147,7 @@ public final class VerifyMgRunReport {
         List<int[]> instances = new ArrayList<>(); // {u, v, type}
         List<Integer> types = g.distinctTypes();
         for (int u = 0; u < g.vertexCount(); u++) {
-            for (int v : g.neighbors(u)) {
+            for (int v : g.neighborIds(u)) {
                 if (u >= v) continue;
                 for (int t : types) {
                     int c = g.parallelEdgeCount(u, v, t);
@@ -246,7 +246,7 @@ public final class VerifyMgRunReport {
     private static int countPairs(MultiGraph graph) {
         int pairCount = 0;
         for (int vertex = 0; vertex < graph.vertexCount(); vertex++) {
-            for (int neighbor : graph.neighbors(vertex)) if (vertex < neighbor) pairCount++;
+            for (int neighbor : graph.neighborIds(vertex)) if (vertex < neighbor) pairCount++;
         }
         return pairCount;
     }
@@ -255,7 +255,7 @@ public final class VerifyMgRunReport {
         int instanceCount = 0;
         List<Integer> types = graph.distinctTypes();
         for (int vertex = 0; vertex < graph.vertexCount(); vertex++) {
-            for (int neighbor : graph.neighbors(vertex)) {
+            for (int neighbor : graph.neighborIds(vertex)) {
                 if (vertex >= neighbor) continue;
                 for (int type : types) instanceCount += graph.parallelEdgeCount(vertex, neighbor, type);
             }

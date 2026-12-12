@@ -1,6 +1,5 @@
 package topk.husm.mg.dfs;
 
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
@@ -97,30 +96,5 @@ public final class VecLabel implements Comparable<VecLabel> {
             text.append(components[index].type()).append(':').append(components[index].multiplicity());
         }
         return text.append(']').toString();
-    }
-
-    /** Merge two vectors, adding multiplicities on shared types. */
-    public static VecLabel merge(VecLabel left, VecLabel right) {
-        List<Comp> merged = new ArrayList<>(left.components.length + right.components.length);
-        int leftIndex = 0, rightIndex = 0;
-        while (leftIndex < left.components.length && rightIndex < right.components.length) {
-            Comp leftComponent = left.components[leftIndex];
-            Comp rightComponent = right.components[rightIndex];
-            if (leftComponent.type() == rightComponent.type()) {
-                merged.add(new Comp(leftComponent.type(),
-                        leftComponent.multiplicity() + rightComponent.multiplicity()));
-                leftIndex++;
-                rightIndex++;
-            } else if (leftComponent.type() < rightComponent.type()) {
-                merged.add(leftComponent);
-                leftIndex++;
-            } else {
-                merged.add(rightComponent);
-                rightIndex++;
-            }
-        }
-        while (leftIndex < left.components.length) merged.add(left.components[leftIndex++]);
-        while (rightIndex < right.components.length) merged.add(right.components[rightIndex++]);
-        return new VecLabel(merged.toArray(new Comp[0]));
     }
 }

@@ -87,12 +87,6 @@ final class CliOptions {
         return raw == null ? fallback : Long.parseLong(raw);
     }
 
-    /** Double value; {@code fallback} when absent. */
-    double doubleValue(String key, double fallback) {
-        String raw = values.get(key);
-        return raw == null ? fallback : Double.parseDouble(raw);
-    }
-
     /** Boolean value; a bare flag counts as {@code true}, {@code fallback} when absent. */
     boolean boolValue(String key, boolean fallback) {
         String raw = values.get(key);

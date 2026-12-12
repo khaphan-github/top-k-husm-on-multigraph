@@ -149,10 +149,6 @@ public final class MgBenchOne {
         return s[s.length / 2];
     }
 
-    /**
-     * SPMF-style sampler interval. Default 10 ms so every run reports memory; {@code 0} turns
-     * the sampler off; bare {@code --mem-logger} also means 10 ms.
-     */
     /** Heap in use after a full GC: the live set, not the garbage-inclusive sampled peak. */
     private static long liveHeapBytesAfterGc() {
         Runtime rt = Runtime.getRuntime();
@@ -160,6 +156,10 @@ public final class MgBenchOne {
         return rt.totalMemory() - rt.freeMemory();
     }
 
+    /**
+     * SPMF-style sampler interval. Default 10 ms so every run reports memory; {@code 0} turns
+     * the sampler off; bare {@code --mem-logger} also means 10 ms.
+     */
     private static long memLoggerMs(CliOptions opt) {
         String value = opt.value("--mem-logger-ms");
         if (value == null && opt.has("--mem-logger")) value = "10";

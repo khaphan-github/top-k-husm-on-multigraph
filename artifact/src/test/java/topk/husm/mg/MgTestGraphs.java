@@ -135,4 +135,11 @@ public final class MgTestGraphs {
         int lo = Math.min(a, b), hi = Math.max(a, b);
         return ((long) lo << 32) | (hi & 0xffffffffL);
     }
+
+    /** BFS ball of radius {@code mer} around {@code center} (center included). */
+    public static Set<Integer> ball(MultiGraph graph, int center, int mer) {
+        Set<Integer> members = new HashSet<>();
+        for (int vertex : graph.ballVertexArray(center, mer)) members.add(vertex);
+        return members;
+    }
 }

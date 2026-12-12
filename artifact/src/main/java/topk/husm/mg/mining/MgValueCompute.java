@@ -50,26 +50,7 @@ import java.util.List;
  */
 public final class MgValueCompute {
 
-    /**
-     * Reusable ball-maxima arrays for the EU / CEU bounds, so a supported pattern does not
-     * allocate one array per bound on every evaluation. Sizing mirrors the baseline, which
-     * allocates {@code maxAll}/{@code maxGe} of {@code |images(0)|} per segment; here the
-     * arrays are simply reused. One pair is enough: {@link MgHUSM} mines on a single thread,
-     * so {@link #evaluate} is never entered concurrently.
-     */
-    private static double[] euBallMaximaBuffer = new double[0];
-    private static double[] ceuBallMaximaBuffer = new double[0];
-    /** Scratch pair for one ball traversal: {@code [all-label max, filtered max]}. */
-    private static final double[] ballMaximaPair = new double[2];
-
     private MgValueCompute() {
-    }
-
-    /** Grows {@code buffer} to hold at least {@code requiredCapacity} doubles. */
-    private static double[] ensureCapacity(double[] buffer, int requiredCapacity) {
-        return buffer.length >= requiredCapacity
-                ? buffer
-                : new double[Math.max(requiredCapacity, 64)];
     }
 
     /**
@@ -86,16 +67,6 @@ public final class MgValueCompute {
     public record MgEval(int support, int multiplicity, double utility,
                          double ivuBound, double euBound, double ceuBound,
                          CMNITable imageTable) {
-        public MgEval(int support, int multiplicity, double utility,
-                      double ivuBound, double euBound, double ceuBound) {
-            this(support, multiplicity, utility, ivuBound, euBound, ceuBound, null);
-        }
-
-        /** Evaluation of a pattern with no MER-valid occurrence. */
-        public static MgEval unsupported(int multiplicity) {
-            return new MgEval(0, multiplicity, 0, 0, 0, 0, null);
-        }
-
         /** Selected pruning bound (baseline {@code Evaluation#bound}). */
         public double bound(MgBoundType type) {
             return switch (type) {
@@ -111,10 +82,6 @@ public final class MgValueCompute {
                     ? this
                     : new MgEval(support, multiplicity, utility, ivuBound, euBound, ceuBound, null);
         }
-    }
-
-    public static MgEval evaluate(MultiGraph g, MgDFSCode code, int mer) {
-        return evaluate(g, code, mer, (CMNITable) null);
     }
 
     /**
@@ -164,27 +131,24 @@ public final class MgValueCompute {
         // per pattern and CEU can only win by pruning more candidates -- not by a fast path.
         int firstVertexLabel = vertexLabels[0];
         int ballCount = imageTable.images(0).size();
-        double[] maxAll = euBallMaximaBuffer = ensureCapacity(euBallMaximaBuffer, ballCount);
-        double[] maxGe = ceuBallMaximaBuffer = ensureCapacity(ceuBallMaximaBuffer, ballCount);
+        double[] maxAll = new double[ballCount];
+        double[] maxGe = new double[ballCount];
+        double[] ballMaxima = new double[2]; // [all-label max, filtered max] of one ball
         int maxAllCount = 0;
         int maxGeCount = 0;
+        double ivuBound = 0;
         MgProfile.begin();
         for (int ballCenter : imageTable.images(0)) {
-            g.ballMaxima(ballCenter, mer, firstVertexLabel, ballMaximaPair);
-            if (ballMaximaPair[0] != Double.NEGATIVE_INFINITY) {
-                maxAll[maxAllCount++] = ballMaximaPair[0];
+            g.ballMaxima(ballCenter, mer, firstVertexLabel, ballMaxima);
+            if (ballMaxima[0] != Double.NEGATIVE_INFINITY) {
+                maxAll[maxAllCount++] = ballMaxima[0];
+                ivuBound += ballMaxima[0];
             }
-            // By the minimum-label-root lemma every image of v0 is witnessed by an
-            // occurrence whose pattern edges have both endpoints in this ball and both
-            // labels >= label(v0), so b_ge is finite; the guard is only defensive.
-            if (ballMaximaPair[1] != Double.NEGATIVE_INFINITY) {
-                maxGe[maxGeCount++] = ballMaximaPair[1];
-            }
+            // By the minimum-label-root lemma b_ge is finite; the guard is only defensive.
+            if (ballMaxima[1] != Double.NEGATIVE_INFINITY) maxGe[maxGeCount++] = ballMaxima[1];
         }
         MgProfile.end("eval/bounds");
 
-        double ivuBound = 0;
-        for (int index = 0; index < maxAllCount; index++) ivuBound += maxAll[index];
         double euBound = topKSum(maxAll, maxAllCount, support);
         double ceuBound = topKSum(maxGe, maxGeCount, support);
 

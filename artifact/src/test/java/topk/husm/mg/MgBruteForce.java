@@ -117,7 +117,7 @@ public final class MgBruteForce {
             return;
         }
         Set<Integer> firstBall = patternVertex > 0
-                ? graph.ballVertices(mapping[0], mer) : null;
+                ? MgTestGraphs.ball(graph, mapping[0], mer) : null;
         for (int graphVertex = 0; graphVertex < graph.vertexCount(); graphVertex++) {
             if (graph.vertexLabel(graphVertex) != pattern.labels[patternVertex]) continue;
             boolean vertexAlreadyUsed = false;
@@ -181,7 +181,7 @@ public final class MgBruteForce {
         // externalUtility[type] = max weight of that type over all vertex pairs
         Map<Integer, Double> externalUtility = new HashMap<>();
         for (int x = 0; x < graph.vertexCount(); x++) {
-            for (int y : graph.neighbors(x)) {
+            for (int y : graph.neighborIds(x)) {
                 if (x >= y) continue;
                 for (int type : graph.distinctTypes()) {
                     if (graph.parallelEdgeCount(x, y, type) > 0) {
@@ -205,11 +205,11 @@ public final class MgBruteForce {
         List<Double> ballMaxima = new ArrayList<>();
         List<Double> filteredBallMaxima = new ArrayList<>();
         for (int ballCenter : images.get(0)) {
-            Set<Integer> ball = graph.ballVertices(ballCenter, mer);
+            Set<Integer> ball = MgTestGraphs.ball(graph, ballCenter, mer);
             double bestExternalUtility = Double.NEGATIVE_INFINITY;
             double bestExternalUtilityAtLeastLabel = Double.NEGATIVE_INFINITY;
             for (int x : ball) {
-                for (int y : graph.neighbors(x)) {
+                for (int y : graph.neighborIds(x)) {
                     if (x >= y || !ball.contains(y)) continue;
                     double edgeExternalUtility = Double.NEGATIVE_INFINITY;
                     for (int type : graph.distinctTypes()) {

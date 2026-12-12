@@ -1,6 +1,7 @@
 package topk.husm.mg.dfs;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -44,160 +45,180 @@ public final class MgMinCode {
         }
     }
 
+    /** The pattern graph being canonicalised, with the lookups the search needs. */
+    private record PatternGraph(int[] labels, int edgeCount, List<PatternNeighbor>[] neighbors,
+                                Map<Long, LabelledEdge> edgeByPair) {
+
+        @SuppressWarnings("unchecked")
+        static PatternGraph of(int[] labels, List<MgEdge> edges) {
+            List<PatternNeighbor>[] neighbors = new List[labels.length];
+            for (int vertex = 0; vertex < labels.length; vertex++) neighbors[vertex] = new ArrayList<>();
+            Map<Long, LabelledEdge> edgeByPair = new HashMap<>();
+            for (int edgeId = 0; edgeId < edges.size(); edgeId++) {
+                MgEdge edge = edges.get(edgeId);
+                neighbors[edge.fromVertex()].add(
+                        new PatternNeighbor(edge.toVertex(), edge.edgeLabel(), edgeId));
+                neighbors[edge.toVertex()].add(
+                        new PatternNeighbor(edge.fromVertex(), edge.edgeLabel(), edgeId));
+                edgeByPair.put(pairKey(edge.fromVertex(), edge.toVertex()),
+                        new LabelledEdge(edge.edgeLabel(), edgeId));
+            }
+            return new PatternGraph(labels, edges.size(), neighbors, edgeByPair);
+        }
+    }
+
+    /** The chosen next tuple plus the projections that still realise the code with it. */
+    private record Step(MgEdgeTuple extension, List<Projection> projections) {
+    }
+
     public static boolean isMin(MgDFSCode code) {
         return minCodeOf(code.labels(), code.patternEdges()).equals(code.edges());
     }
 
     public static List<MgEdgeTuple> minCodeOf(int[] labels, List<MgEdge> edges) {
-        int vertexCount = labels.length;
-        int edgeCount = edges.size();
-        if (edgeCount == 0) return List.of();
+        if (edges.isEmpty()) return List.of();
+        PatternGraph graph = PatternGraph.of(labels, edges);
 
-        // per-vertex neighbours plus an unordered-pair -> (edgeLabel,edgeId) lookup
-        @SuppressWarnings("unchecked")
-        List<PatternNeighbor>[] neighbors = new List[vertexCount];
-        for (int vertex = 0; vertex < vertexCount; vertex++) neighbors[vertex] = new ArrayList<>();
-        Map<Long, LabelledEdge> edgeLabelByPair = new HashMap<>();
-        for (int edgeId = 0; edgeId < edgeCount; edgeId++) {
-            MgEdge edge = edges.get(edgeId);
-            neighbors[edge.fromVertex()].add(
-                    new PatternNeighbor(edge.toVertex(), edge.edgeLabel(), edgeId));
-            neighbors[edge.toVertex()].add(
-                    new PatternNeighbor(edge.fromVertex(), edge.edgeLabel(), edgeId));
-            edgeLabelByPair.put(pairKey(edge.fromVertex(), edge.toVertex()),
-                    new LabelledEdge(edge.edgeLabel(), edgeId));
-        }
-
-        // step 0: smallest 1-edge tuple over both orientations
-        int firstLabelFrom = 0;
-        int firstLabelTo = 0;
-        VecLabel firstEdgeLabel = null;
-        for (int patternVertex = 0; patternVertex < vertexCount; patternVertex++) {
-            for (PatternNeighbor neighbor : neighbors[patternVertex]) {
-                int otherVertex = neighbor.vertex();
-                VecLabel edgeLabel = neighbor.edgeLabel();
-                if (firstEdgeLabel == null || compareFirstEdge(labels[patternVertex], edgeLabel,
-                        labels[otherVertex], firstLabelFrom, firstEdgeLabel, firstLabelTo) < 0) {
-                    firstLabelFrom = labels[patternVertex];
-                    firstEdgeLabel = edgeLabel;
-                    firstLabelTo = labels[otherVertex];
-                }
-            }
-        }
+        MgEdgeTuple first = smallestFirstEdge(graph);
         List<MgEdgeTuple> code = new ArrayList<>();
-        code.add(new MgEdgeTuple(0, 1, firstLabelFrom, firstEdgeLabel, firstLabelTo));
-
-        List<Projection> projections = new ArrayList<>();
-        for (int patternVertex = 0; patternVertex < vertexCount; patternVertex++) {
-            for (PatternNeighbor neighbor : neighbors[patternVertex]) {
-                int otherVertex = neighbor.vertex();
-                VecLabel edgeLabel = neighbor.edgeLabel();
-                int edgeId = neighbor.edgeId();
-                if (labels[patternVertex] == firstLabelFrom && edgeLabel.equals(firstEdgeLabel)
-                        && labels[otherVertex] == firstLabelTo) {
-                    int[] mapping = new int[vertexCount];
-                    java.util.Arrays.fill(mapping, -1);
-                    mapping[0] = patternVertex;
-                    mapping[1] = otherVertex;
-                    boolean[] mapped = new boolean[vertexCount];
-                    mapped[patternVertex] = true;
-                    mapped[otherVertex] = true;
-                    boolean[] consumed = new boolean[edgeCount];
-                    consumed[edgeId] = true;
-                    projections.add(new Projection(mapping, mapped, consumed));
-                }
-            }
-        }
+        code.add(first);
+        List<Projection> projections = initialProjections(graph, first);
 
         // grow one minimal edge at a time until all pattern edges are used
-        while (code.size() < edgeCount) {
+        while (code.size() < graph.edgeCount()) {
             MgDFSCode partialCode = MgDFSCode.of(code);
-            int[] rightmostPath = partialCode.rightmostPath();
-            int rightmostVertex = partialCode.rightmostVertex();
-            int newVertex = partialCode.nVertices();
-
-            MgEdgeTuple extension = null;
-            List<Projection> nextProjections = null;
-
-            // 1) backward from the rightmost vertex, smaller target vertex first
-            for (int pathIndex = rightmostPath.length - 1;
-                    pathIndex >= 0 && extension == null; pathIndex--) {
-                int patternVertex = rightmostPath[pathIndex];
-                if (patternVertex == rightmostVertex
-                        || partialCode.containsEdge(rightmostVertex, patternVertex)) {
-                    continue;
-                }
-                VecLabel bestEdgeLabel = null;
-                List<Projection> supporting = new ArrayList<>();
-                for (Projection projection : projections) {
-                    int mappedFrom = projection.patternToGraphVertex()[rightmostVertex];
-                    int mappedTo = projection.patternToGraphVertex()[patternVertex];
-                    LabelledEdge found = edgeLabelByPair.get(pairKey(mappedFrom, mappedTo));
-                    if (found == null) continue;
-                    if (projection.edgeConsumed()[found.edgeId()]) continue;
-                    if (bestEdgeLabel == null || found.edgeLabel().compareTo(bestEdgeLabel) < 0) {
-                        bestEdgeLabel = found.edgeLabel();
-                        supporting.clear();
-                    }
-                    if (found.edgeLabel().equals(bestEdgeLabel)) {
-                        supporting.add(projection.withBackward(found.edgeId()));
-                    }
-                }
-                if (bestEdgeLabel != null) {
-                    extension = new MgEdgeTuple(rightmostVertex, patternVertex,
-                            partialCode.vertexLabel(rightmostVertex), bestEdgeLabel,
-                            partialCode.vertexLabel(patternVertex));
-                    nextProjections = supporting;
-                }
-            }
-
-            // 2) forward from rightmost-path vertices, deeper source vertex first
-            if (extension == null) {
-                for (int pathIndex = 0; pathIndex < rightmostPath.length && extension == null;
-                        pathIndex++) {
-                    int patternVertex = rightmostPath[pathIndex];
-                    VecLabel bestEdgeLabel = null;
-                    int bestCandidateLabel = Integer.MAX_VALUE;
-                    List<Projection> supporting = new ArrayList<>();
-                    for (Projection projection : projections) {
-                        int mappedVertex = projection.patternToGraphVertex()[patternVertex];
-                        for (PatternNeighbor neighbor : neighbors[mappedVertex]) {
-                            int candidateVertex = neighbor.vertex();
-                            VecLabel edgeLabel = neighbor.edgeLabel();
-                            int edgeId = neighbor.edgeId();
-                            if (projection.graphVertexMapped()[candidateVertex]) continue;
-                            int candidateLabel = labels[candidateVertex];
-                            int comparison = (bestEdgeLabel == null)
-                                    ? -1 : edgeLabel.compareTo(bestEdgeLabel);
-                            if (bestEdgeLabel == null || comparison < 0
-                                    || (comparison == 0 && candidateLabel < bestCandidateLabel)) {
-                                bestEdgeLabel = edgeLabel;
-                                bestCandidateLabel = candidateLabel;
-                                supporting.clear();
-                            }
-                            if (edgeLabel.equals(bestEdgeLabel)
-                                    && candidateLabel == bestCandidateLabel) {
-                                supporting.add(projection.withForward(newVertex, candidateVertex,
-                                        edgeId));
-                            }
-                        }
-                    }
-                    if (bestEdgeLabel != null) {
-                        extension = new MgEdgeTuple(patternVertex, newVertex,
-                                partialCode.vertexLabel(patternVertex), bestEdgeLabel,
-                                bestCandidateLabel);
-                        nextProjections = supporting;
-                    }
-                }
-            }
-
-            if (extension == null) {
-                throw new IllegalStateException("pattern graph is not connected");
-            }
-            code.add(extension);
-            projections = nextProjections;
+            Step step = smallestBackwardStep(graph, partialCode, projections);
+            if (step == null) step = smallestForwardStep(graph, partialCode, projections);
+            if (step == null) throw new IllegalStateException("pattern graph is not connected");
+            code.add(step.extension());
+            projections = step.projections();
         }
         return code;
+    }
+
+    /** Step 0: the smallest 1-edge tuple over both orientations of every pattern edge. */
+    private static MgEdgeTuple smallestFirstEdge(PatternGraph graph) {
+        int[] labels = graph.labels();
+        int fromLabel = 0;
+        int toLabel = 0;
+        VecLabel edgeLabel = null;
+        for (int vertex = 0; vertex < labels.length; vertex++) {
+            for (PatternNeighbor neighbor : graph.neighbors()[vertex]) {
+                if (edgeLabel == null || compareFirstEdge(labels[vertex], neighbor.edgeLabel(),
+                        labels[neighbor.vertex()], fromLabel, edgeLabel, toLabel) < 0) {
+                    fromLabel = labels[vertex];
+                    edgeLabel = neighbor.edgeLabel();
+                    toLabel = labels[neighbor.vertex()];
+                }
+            }
+        }
+        return new MgEdgeTuple(0, 1, fromLabel, edgeLabel, toLabel);
+    }
+
+    /** Every embedding of the first tuple into the pattern graph. */
+    private static List<Projection> initialProjections(PatternGraph graph, MgEdgeTuple first) {
+        int[] labels = graph.labels();
+        List<Projection> projections = new ArrayList<>();
+        for (int vertex = 0; vertex < labels.length; vertex++) {
+            for (PatternNeighbor neighbor : graph.neighbors()[vertex]) {
+                int other = neighbor.vertex();
+                if (labels[vertex] != first.fromLabel() || labels[other] != first.toLabel()
+                        || !neighbor.edgeLabel().equals(first.edgeLabel())) {
+                    continue;
+                }
+                int[] mapping = new int[labels.length];
+                Arrays.fill(mapping, -1);
+                mapping[0] = vertex;
+                mapping[1] = other;
+                boolean[] mapped = new boolean[labels.length];
+                mapped[vertex] = true;
+                mapped[other] = true;
+                boolean[] consumed = new boolean[graph.edgeCount()];
+                consumed[neighbor.edgeId()] = true;
+                projections.add(new Projection(mapping, mapped, consumed));
+            }
+        }
+        return projections;
+    }
+
+    /**
+     * Backward edge from the rightmost vertex, smaller target vertex first; the first target
+     * that any projection can close wins, with its smallest edge label. {@code null} if none.
+     */
+    private static Step smallestBackwardStep(PatternGraph graph, MgDFSCode partialCode,
+                                             List<Projection> projections) {
+        int[] rightmostPath = partialCode.rightmostPath();
+        int rightmostVertex = partialCode.rightmostVertex();
+        for (int pathIndex = rightmostPath.length - 1; pathIndex >= 0; pathIndex--) {
+            int targetVertex = rightmostPath[pathIndex];
+            if (targetVertex == rightmostVertex
+                    || partialCode.containsEdge(rightmostVertex, targetVertex)) {
+                continue;
+            }
+            VecLabel bestEdgeLabel = null;
+            List<Projection> supporting = new ArrayList<>();
+            for (Projection projection : projections) {
+                int mappedFrom = projection.patternToGraphVertex()[rightmostVertex];
+                int mappedTo = projection.patternToGraphVertex()[targetVertex];
+                LabelledEdge found = graph.edgeByPair().get(pairKey(mappedFrom, mappedTo));
+                if (found == null || projection.edgeConsumed()[found.edgeId()]) continue;
+                if (bestEdgeLabel == null || found.edgeLabel().compareTo(bestEdgeLabel) < 0) {
+                    bestEdgeLabel = found.edgeLabel();
+                    supporting.clear();
+                }
+                if (found.edgeLabel().equals(bestEdgeLabel)) {
+                    supporting.add(projection.withBackward(found.edgeId()));
+                }
+            }
+            if (bestEdgeLabel != null) {
+                return new Step(new MgEdgeTuple(rightmostVertex, targetVertex,
+                        partialCode.vertexLabel(rightmostVertex), bestEdgeLabel,
+                        partialCode.vertexLabel(targetVertex)), supporting);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Forward edge to a new vertex from a rightmost-path vertex, deeper source first; the
+     * first source with any unmapped neighbour wins, with the smallest (edge label, new-vertex
+     * label). {@code null} if none.
+     */
+    private static Step smallestForwardStep(PatternGraph graph, MgDFSCode partialCode,
+                                            List<Projection> projections) {
+        int[] rightmostPath = partialCode.rightmostPath();
+        int newVertex = partialCode.nVertices();
+        for (int sourceVertex : rightmostPath) {
+            VecLabel bestEdgeLabel = null;
+            int bestCandidateLabel = Integer.MAX_VALUE;
+            List<Projection> supporting = new ArrayList<>();
+            for (Projection projection : projections) {
+                int mappedVertex = projection.patternToGraphVertex()[sourceVertex];
+                for (PatternNeighbor neighbor : graph.neighbors()[mappedVertex]) {
+                    int candidateVertex = neighbor.vertex();
+                    if (projection.graphVertexMapped()[candidateVertex]) continue;
+                    VecLabel edgeLabel = neighbor.edgeLabel();
+                    int candidateLabel = graph.labels()[candidateVertex];
+                    int comparison = bestEdgeLabel == null
+                            ? -1 : edgeLabel.compareTo(bestEdgeLabel);
+                    if (comparison < 0 || (comparison == 0 && candidateLabel < bestCandidateLabel)) {
+                        bestEdgeLabel = edgeLabel;
+                        bestCandidateLabel = candidateLabel;
+                        supporting.clear();
+                    }
+                    if (edgeLabel.equals(bestEdgeLabel) && candidateLabel == bestCandidateLabel) {
+                        supporting.add(projection.withForward(newVertex, candidateVertex,
+                                neighbor.edgeId()));
+                    }
+                }
+            }
+            if (bestEdgeLabel != null) {
+                return new Step(new MgEdgeTuple(sourceVertex, newVertex,
+                        partialCode.vertexLabel(sourceVertex), bestEdgeLabel,
+                        bestCandidateLabel), supporting);
+            }
+        }
+        return null;
     }
 
     /** Order of two 1-edge tuples: label(from), then edge label, then label(to). */

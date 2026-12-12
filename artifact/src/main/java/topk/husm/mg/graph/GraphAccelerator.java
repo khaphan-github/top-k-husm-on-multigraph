@@ -20,19 +20,12 @@ import java.util.Set;
  *       of a scan over every vertex with the label.</li>
  *   <li><b>Ball cache</b>: BFS balls in an LRU bounded by {@code -Dmg.ballCacheMb}
  *       (default 256 MB), so heap use cannot grow without limit.</li>
- *   <li><b>Active ball view</b>: O(1) membership test for one ball at a time.</li>
  *   <li><b>Ball maxima memo</b>: the two ESV maxima per centre and MER.</li>
  * </ul>
  *
  * Not thread-safe: mining is single-threaded.
  */
 final class GraphAccelerator {
-
-    /** Maximum external utility of the edges between two vertices. */
-    @FunctionalInterface
-    interface PairUtility {
-        double of(int x, int y);
-    }
 
     private record NeighborKey(int label, int type, int neighborLabel) {
     }
@@ -44,7 +37,7 @@ final class GraphAccelerator {
     private final int vertexCount;
     private final int[] vertexLabels;
     private final int[][] neighborIds;
-    private final PairUtility pairUtility;
+    private final EdgeBundle[][] neighborBundles;
 
     private final Map<NeighborKey, int[]> verticesByNeighbor = new HashMap<>();
 
@@ -58,30 +51,21 @@ final class GraphAccelerator {
     /** mer -> two ball maxima per centre, for minLabel = label(centre); NaN = not computed. */
     private final Map<Integer, double[]> ballMaximaCache = new HashMap<>();
 
-    // One active ball membership view at a time.
-    private final int[] ballMembershipStamp;
-    private int ballMembershipGeneration;
-
-    /**
-     * @param neighborPairSlots per vertex, the pair slot of each entry of {@code neighborIds}
-     * @param pairTypes         per pair slot, the edge types present
-     */
-    GraphAccelerator(int[] vertexLabels, int[][] neighborIds, int[][] neighborPairSlots,
-                     int[][] pairTypes, PairUtility pairUtility) {
+    /** @param neighborBundles per vertex, the parallel edges to each entry of {@code neighborIds} */
+    GraphAccelerator(int[] vertexLabels, int[][] neighborIds, EdgeBundle[][] neighborBundles) {
         this.vertexCount = vertexLabels.length;
         this.vertexLabels = vertexLabels;
         this.neighborIds = neighborIds;
-        this.pairUtility = pairUtility;
-        this.ballMembershipStamp = new int[vertexCount];
-        buildNeighborIndex(neighborPairSlots, pairTypes);
+        this.neighborBundles = neighborBundles;
+        buildNeighborIndex();
     }
 
-    private void buildNeighborIndex(int[][] neighborPairSlots, int[][] pairTypes) {
+    private void buildNeighborIndex() {
         Map<NeighborKey, List<Integer>> postings = new HashMap<>();
         for (int vertex = 0; vertex < vertexCount; vertex++) {
             for (int index = 0; index < neighborIds[vertex].length; index++) {
                 int neighborLabel = vertexLabels[neighborIds[vertex][index]];
-                for (int type : pairTypes[neighborPairSlots[vertex][index]]) {
+                for (int type : neighborBundles[vertex][index].types()) {
                     List<Integer> posting = postings.computeIfAbsent(
                             new NeighborKey(vertexLabels[vertex], type, neighborLabel),
                             key -> new ArrayList<>());
@@ -105,7 +89,7 @@ final class GraphAccelerator {
                 new NeighborKey(label, type, neighborLabel), NO_VERTICES);
     }
 
-    /** Cached ball vertices (read-only, do not modify). */
+    /** Cached ball vertices, ascending (read-only, do not modify). */
     int[] ballVertexArray(int center, int mer) {
         long key = ballKey(center, mer);
         int[] cached = ballCache.get(key);
@@ -122,7 +106,7 @@ final class GraphAccelerator {
                 }
                 frontier = nextFrontier;
             }
-            cached = members.stream().mapToInt(Integer::intValue).toArray();
+            cached = members.stream().mapToInt(Integer::intValue).sorted().toArray();
             ballCache.put(key, cached);
             ballCacheSize += cached.length + BALL_ENTRY_OVERHEAD;
             evictBalls();
@@ -146,23 +130,9 @@ final class GraphAccelerator {
         ballMaximaCache.clear();
     }
 
-    /**
-     * Makes the ball of {@code center} the active membership view and returns its cached
-     * vertex list. Only one view is active at a time; a nested call replaces it.
-     */
-    int[] activateBallView(int center, int mer) {
-        int[] ball = ballVertexArray(center, mer);
-        if (++ballMembershipGeneration == Integer.MAX_VALUE) {
-            Arrays.fill(ballMembershipStamp, 0);
-            ballMembershipGeneration = 1;
-        }
-        for (int vertex : ball) ballMembershipStamp[vertex] = ballMembershipGeneration;
-        return ball;
-    }
-
-    /** True when {@code vertex} is inside the ball passed to the last {@link #activateBallView}. */
-    boolean isInActiveBall(int vertex) {
-        return ballMembershipStamp[vertex] == ballMembershipGeneration;
+    /** True when {@code vertex} is in {@code ball}, an ascending array from {@link #ballVertexArray}. */
+    static boolean ballContains(int[] ball, int vertex) {
+        return Arrays.binarySearch(ball, vertex) >= 0;
     }
 
     /**
@@ -176,7 +146,7 @@ final class GraphAccelerator {
      *
      * Both entries stay {@code -Infinity} when the ball contains no qualifying edge.
      * The miner always asks with {@code minLabel == label(center)}, so that case is memoised
-     * per centre (unlike the baseline). A memo hit leaves the active ball unchanged.
+     * per centre (unlike the baseline).
      *
      * @param out caller-supplied scratch pair, so this method allocates nothing
      */
@@ -192,13 +162,15 @@ final class GraphAccelerator {
             out[1] = memo[2 * center + 1];
             return;
         }
-        int[] ball = activateBallView(center, mer);
+        int[] ball = ballVertexArray(center, mer);
         double bestAll = Double.NEGATIVE_INFINITY;
         double bestAtLeast = Double.NEGATIVE_INFINITY;
         for (int vertex : ball) {
-            for (int neighbor : neighborIds[vertex]) {
-                if (vertex >= neighbor || !isInActiveBall(neighbor)) continue;
-                double utility = pairUtility.of(vertex, neighbor);
+            int[] neighbors = neighborIds[vertex];
+            for (int index = 0; index < neighbors.length; index++) {
+                int neighbor = neighbors[index];
+                if (vertex >= neighbor || !ballContains(ball, neighbor)) continue;
+                double utility = neighborBundles[vertex][index].maxExternalUtility();
                 if (utility > bestAll) bestAll = utility;
                 if (vertexLabels[vertex] >= minLabel && vertexLabels[neighbor] >= minLabel
                         && utility > bestAtLeast) {

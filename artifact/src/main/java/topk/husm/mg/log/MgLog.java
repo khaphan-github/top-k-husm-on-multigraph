@@ -75,8 +75,6 @@ public final class MgLog {
 
     private static volatile Level level = initialLevel();
     private static volatile PrintStream stream = System.err;
-    private static volatile boolean withTimestamp = true;
-    private static volatile boolean withSource = true;
 
     private MgLog() {
     }
@@ -110,38 +108,10 @@ public final class MgLog {
         stream = newStream == null ? System.err : newStream;
     }
 
-    public static boolean isTimestampEnabled() {
-        return withTimestamp;
-    }
-
-    public static void setTimestampEnabled(boolean enabled) {
-        withTimestamp = enabled;
-    }
-
-    public static boolean isSourceEnabled() {
-        return withSource;
-    }
-
-    public static void setSourceEnabled(boolean enabled) {
-        withSource = enabled;
-    }
-
     // ---------------------------------------------------------------- predicates
 
     public static boolean isEnabled(Level candidate) {
         return candidate != null && candidate.enabledUnder(level);
-    }
-
-    public static boolean isError() {
-        return Level.ERROR.enabledUnder(level);
-    }
-
-    public static boolean isWarn() {
-        return Level.WARN.enabledUnder(level);
-    }
-
-    public static boolean isInfo() {
-        return Level.INFO.enabledUnder(level);
     }
 
     public static boolean isDebug() {
@@ -199,11 +169,11 @@ public final class MgLog {
             message = fmt + " [log format error: " + e + "]";
         }
         StringBuilder line = new StringBuilder(96 + message.length());
-        if (withTimestamp) line.append(LocalTime.now().format(TS)).append(' ');
+        line.append(LocalTime.now().format(TS)).append(' ');
         line.append(String.format(Locale.ROOT, "%-5s", at.name())).append(' ');
         line.append('[').append(Thread.currentThread().getName()).append("] ");
         line.append('+').append(elapsedMs()).append("ms ");
-        if (withSource) line.append(caller()).append(": ");
+        line.append(caller()).append(": ");
         line.append(message);
         PrintStream out = stream;
         synchronized (MgLog.class) {

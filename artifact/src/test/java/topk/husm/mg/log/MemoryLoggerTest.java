@@ -53,8 +53,5 @@ class MemoryLoggerTest {
     @Test
     void reportsCurrentMemoryAsPositiveValues() {
         assertTrue(MemoryLogger.getCurrentMemoryBytes() > 0);
-        assertTrue(MemoryLogger.getCurrentMemory(MemoryLogger.MemoryUnit.MB) > 0);
-        assertNotNull(MemoryLogger.getMemoryStats());
-        assertTrue(MemoryLogger.getMemoryStats().contains("Used Memory"));
     }
 }

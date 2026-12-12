@@ -33,6 +33,10 @@ public final class CMNITable {
 
     /** Compact per-column sizes, e.g. {@code [4,2,2]}, for verbose diagnostics. */
     public String columnSizes() {
+        return formatSizes(columns);
+    }
+
+    static String formatSizes(List<Set<Integer>> columns) {
         StringBuilder text = new StringBuilder(2 + columns.size() * 4);
         text.append('[');
         for (int column = 0; column < columns.size(); column++) {

@@ -79,17 +79,6 @@ public class MemoryLogger {
     }
 
     /**
-     * Get current memory usage in specified unit.
-     *
-     * @param unit Memory unit (BYTES, KB, MB, GB, TB)
-     * @return Current memory usage in specified unit
-     */
-    public static double getCurrentMemory(MemoryUnit unit) {
-        long bytes = getCurrentMemoryBytes();
-        return convertBytes(bytes, unit);
-    }
-
-    /**
      * Convert bytes to specified memory unit.
      *
      * @param bytes Number of bytes
@@ -159,27 +148,5 @@ public class MemoryLogger {
      */
     public static String formatCurrentMemory() {
         return formatBytes(getCurrentMemoryBytes());
-    }
-
-    /**
-     * Get memory statistics as a formatted string.
-     *
-     * @return Multi-line string with memory statistics
-     */
-    public static String getMemoryStats() {
-        Runtime runtime = Runtime.getRuntime();
-        long maxMemory = runtime.maxMemory();
-        long totalMemory = runtime.totalMemory();
-        long freeMemory = runtime.freeMemory();
-        long usedMemory = totalMemory - freeMemory;
-
-        StringBuilder sb = new StringBuilder();
-        sb.append("Memory Statistics:\n");
-        sb.append("  Used Memory : ").append(formatBytes(usedMemory)).append("\n");
-        sb.append("  Free Memory : ").append(formatBytes(freeMemory)).append("\n");
-        sb.append("  Total Memory: ").append(formatBytes(totalMemory)).append("\n");
-        sb.append("  Max Memory  : ").append(formatBytes(maxMemory));
-
-        return sb.toString();
     }
 }

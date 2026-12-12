@@ -3,12 +3,14 @@ package topk.husm.mg.graph;
 import topk.husm.mg.dfs.VecLabel;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.function.Consumer;
 
 /**
  * Undirected multigraph: parallel edges per vertex pair, grouped by integer type,
@@ -23,21 +25,20 @@ public final class MultiGraph {
     private final Map<Integer, List<Integer>> verticesByLabel = new TreeMap<>();
     /** Neighbour index, ball cache and ball-maxima memo (see {@link GraphAccelerator}). */
     private final GraphAccelerator accelerator;
-    // Adjacency snapshots (neighbor id + pre-resolved pair slot), built after the pair index.
-    private final int[][] neighborIds;
-    private final int[][] neighborPairSlots;
     private final Integer[] boxedVertices;
-    // Fast pair index: open-addressed long -> slot, so hot lookups never box a Long key.
-    private final long[] pairKeys;
-    private final int[] pairSlots;      // slot + 1; 0 means empty
-    private final int pairMask;
-    // One entry per vertex pair (the "slot"); parallel edges are grouped by type inside it.
-    private final int[] pairEndpointA;
-    private final int[] pairEndpointB;
-    private final int[][] pairTypes;              // sorted type ids per pair
-    private final int[][] pairTypeCounts;         // parallel-edge count per type
-    private final double[][][] pairWeightsByType; // per type, weights sorted descending
-    private final double[] pairMaxExternalUtility; // max extOf over the types present
+    /** One bundle per connected vertex pair. */
+    private final List<EdgeBundle> bundles = new ArrayList<>();
+    /** Per vertex: ascending neighbour ids, and the bundle of each (same order). */
+    private final int[][] neighborIds;
+    private final EdgeBundle[][] neighborBundles;
+
+    /** Unordered vertex pair, smaller id first (used only while building the graph). */
+    private record PairKey(int low, int high) {
+        static PairKey of(int x, int y) {
+            return new PairKey(Math.min(x, y), Math.max(x, y));
+        }
+    }
+
     /** (endpointX, endpointY, type) edge key with value semantics. */
     public record EdgeKey(int endpointX, int endpointY, int type) {
     }
@@ -51,122 +52,67 @@ public final class MultiGraph {
         this.vertexLabels = vertexLabels.clone();
         this.boxedVertices = new Integer[vertexCount];
         for (int vertex = 0; vertex < vertexCount; vertex++) boxedVertices[vertex] = vertex;
-        List<Set<Integer>> adjacency = new ArrayList<>(vertexCount);
-        for (int vertex = 0; vertex < vertexCount; vertex++) adjacency.add(new HashSet<>());
 
-        // (pair key) -> (edge type) -> weights sorted descending
-        Map<Long, Map<Integer, double[]>> weightsByPairAndType = new HashMap<>();
+        // pair -> edge type -> weights sorted descending
+        Map<PairKey, Map<Integer, double[]>> weightsByPairAndType = new HashMap<>();
         for (Map.Entry<EdgeKey, double[]> entry : edges.entrySet()) {
-            int endpointX = entry.getKey().endpointX();
-            int endpointY = entry.getKey().endpointY();
-            int type = entry.getKey().type();
-            if (endpointX == endpointY) {
+            EdgeKey key = entry.getKey();
+            if (key.endpointX() == key.endpointY()) {
                 throw new IllegalArgumentException(
-                        "self loop at vertex " + endpointX + " not supported");
+                        "self loop at vertex " + key.endpointX() + " not supported");
             }
-            int lowEndpoint = Math.min(endpointX, endpointY);
-            int highEndpoint = Math.max(endpointX, endpointY);
-            long pairKey = pairKey(lowEndpoint, highEndpoint);
-            double[] sortedWeights = entry.getValue().clone();
-            java.util.Arrays.sort(sortedWeights);
-            reverseInPlace(sortedWeights);
-            weightsByPairAndType.computeIfAbsent(pairKey, key -> new HashMap<>())
-                    .put(type, sortedWeights);
-            externalUtilityByType.merge(type, sortedWeights[0], Math::max);
-            adjacency.get(lowEndpoint).add(highEndpoint);
-            adjacency.get(highEndpoint).add(lowEndpoint);
+            double[] descending = entry.getValue().clone();
+            Arrays.sort(descending);
+            reverseInPlace(descending);
+            weightsByPairAndType.computeIfAbsent(PairKey.of(key.endpointX(), key.endpointY()),
+                    pair -> new HashMap<>()).put(key.type(), descending);
+            externalUtilityByType.merge(key.type(), descending[0], Math::max);
         }
 
-        int pairCount = weightsByPairAndType.size();
-        int tableCapacity = 16;
-        while (tableCapacity < pairCount * 2) tableCapacity <<= 1;
-        pairKeys = new long[tableCapacity];
-        pairSlots = new int[tableCapacity];
-        pairMask = tableCapacity - 1;
-        pairEndpointA = new int[pairCount];
-        pairEndpointB = new int[pairCount];
-        pairTypes = new int[pairCount][];
-        pairTypeCounts = new int[pairCount][];
-        pairWeightsByType = new double[pairCount][][];
-        pairMaxExternalUtility = new double[pairCount];
-        int slot = 0;
-        for (Map.Entry<Long, Map<Integer, double[]>> entry : weightsByPairAndType.entrySet()) {
-            long key = entry.getKey();
-            List<Integer> typeIds = new ArrayList<>(entry.getValue().keySet());
-            java.util.Collections.sort(typeIds);
-            int typeCount = typeIds.size();
-            int[] types = new int[typeCount];
-            int[] counts = new int[typeCount];
-            double[][] weightsPerType = new double[typeCount][];
-            double maxExternalUtility = Double.NEGATIVE_INFINITY;
-            for (int index = 0; index < typeCount; index++) {
-                types[index] = typeIds.get(index);
-                weightsPerType[index] = entry.getValue().get(types[index]);
-                counts[index] = weightsPerType[index].length;
-                maxExternalUtility = Math.max(maxExternalUtility,
-                        externalUtilityByType.get(types[index]));
-            }
-            pairEndpointA[slot] = (int) (key >>> 32);
-            pairEndpointB[slot] = (int) key;
-            pairTypes[slot] = types;
-            pairTypeCounts[slot] = counts;
-            pairWeightsByType[slot] = weightsPerType;
-            pairMaxExternalUtility[slot] = maxExternalUtility;
-            insertPair(key, slot);
-            slot++;
+        // external utilities are final now, so each bundle can carry its max
+        List<TreeMap<Integer, EdgeBundle>> adjacency = new ArrayList<>(vertexCount);
+        for (int vertex = 0; vertex < vertexCount; vertex++) adjacency.add(new TreeMap<>());
+        for (Map.Entry<PairKey, Map<Integer, double[]>> entry : weightsByPairAndType.entrySet()) {
+            EdgeBundle bundle = buildBundle(entry.getKey(), entry.getValue());
+            bundles.add(bundle);
+            adjacency.get(bundle.endpointA()).put(bundle.endpointB(), bundle);
+            adjacency.get(bundle.endpointB()).put(bundle.endpointA(), bundle);
         }
         neighborIds = new int[vertexCount][];
-        neighborPairSlots = new int[vertexCount][];
+        neighborBundles = new EdgeBundle[vertexCount][];
         for (int vertex = 0; vertex < vertexCount; vertex++) {
-            Set<Integer> neighbors = adjacency.get(vertex);
-            int[] ids = new int[neighbors.size()];
-            int[] slots = new int[neighbors.size()];
-            int index = 0;
-            for (int neighbor : neighbors) {
-                ids[index] = neighbor;
-                slots[index] = pairSlot(vertex, neighbor);
-                index++;
-            }
-            neighborIds[vertex] = ids;
-            neighborPairSlots[vertex] = slots;
-        }
-        for (int vertex = 0; vertex < vertexCount; vertex++) {
+            TreeMap<Integer, EdgeBundle> neighbors = adjacency.get(vertex);
+            neighborIds[vertex] = neighbors.keySet().stream().mapToInt(Integer::intValue).toArray();
+            neighborBundles[vertex] = neighbors.values().toArray(new EdgeBundle[0]);
             verticesByLabel.computeIfAbsent(this.vertexLabels[vertex], label -> new ArrayList<>())
                     .add(vertex);
         }
-        accelerator = new GraphAccelerator(this.vertexLabels, neighborIds, neighborPairSlots,
-                pairTypes, this::maxExternalUtility);
+        accelerator = new GraphAccelerator(this.vertexLabels, neighborIds, neighborBundles);
     }
 
-    private void insertPair(long key, int slot) {
-        int index = mix(key) & pairMask;
-        while (pairSlots[index] != 0) index = (index + 1) & pairMask;
-        pairKeys[index] = key;
-        pairSlots[index] = slot + 1;
-    }
-
-    private static int mix(long key) {
-        long scrambled = key * 0x9E3779B97F4A7C15L;
-        return (int) (scrambled ^ (scrambled >>> 32));
-    }
-
-    /** Slot of the pair (x,y), or -1 when the pair has no edge. */
-    private int pairSlot(int x, int y) {
-        long key = pairKey(Math.min(x, y), Math.max(x, y));
-        int index = mix(key) & pairMask;
-        while (true) {
-            int storedSlot = pairSlots[index];
-            if (storedSlot == 0) return -1;
-            if (pairKeys[index] == key) return storedSlot - 1;
-            index = (index + 1) & pairMask;
+    private EdgeBundle buildBundle(PairKey pair, Map<Integer, double[]> weightsByType) {
+        int[] types = weightsByType.keySet().stream().sorted().mapToInt(Integer::intValue).toArray();
+        int[] counts = new int[types.length];
+        double[][] weights = new double[types.length][];
+        double maxExternalUtility = Double.NEGATIVE_INFINITY;
+        for (int index = 0; index < types.length; index++) {
+            weights[index] = weightsByType.get(types[index]);
+            counts[index] = weights[index].length;
+            maxExternalUtility = Math.max(maxExternalUtility,
+                    externalUtilityByType.get(types[index]));
         }
+        return new EdgeBundle(pair.low(), pair.high(), types, counts, weights, maxExternalUtility);
     }
 
-    private static int indexOfType(int[] sortedTypes, int type) {
-        for (int index = 0; index < sortedTypes.length; index++) {
-            if (sortedTypes[index] == type) return index;
-        }
-        return -1;
+    /**
+     * The parallel edges between x and y, or {@code null} when the pair has none. Binary-searches
+     * the sorted neighbour list of the endpoint with fewer neighbours.
+     */
+    private EdgeBundle bundle(int x, int y) {
+        int from = neighborIds[x].length <= neighborIds[y].length ? x : y;
+        int to = from == x ? y : x;
+        int index = Arrays.binarySearch(neighborIds[from], to);
+        return index < 0 ? null : neighborBundles[from][index];
     }
 
     /** Pre-boxed vertex id, so sets of vertices need no per-element Integer allocation. */
@@ -189,17 +135,7 @@ public final class MultiGraph {
 
     /** Sorted distinct edge types present anywhere in the graph. */
     public List<Integer> distinctTypes() {
-        Set<Integer> types = new java.util.TreeSet<>();
-        for (int[] typesOfPair : pairTypes) {
-            for (int type : typesOfPair) types.add(type);
-        }
-        return new ArrayList<>(types);
-    }
-
-    public Set<Integer> neighbors(int vertex) {
-        Set<Integer> result = new HashSet<>();
-        for (int neighbor : neighborIds[vertex]) result.add(boxedVertices[neighbor]);
-        return result;
+        return new ArrayList<>(new TreeSet<>(externalUtilityByType.keySet()));
     }
 
     /** Ids of the neighbours of {@code vertex}, as a primitive array (read-only). */
@@ -220,14 +156,7 @@ public final class MultiGraph {
         return accelerator.verticesWithNeighbor(label, type, neighborLabel);
     }
 
-    /** BFS ball of radius {@code mer} around {@code center} (center included), cached. */
-    public Set<Integer> ballVertices(int center, int mer) {
-        Set<Integer> result = new HashSet<>();
-        for (int vertex : accelerator.ballVertexArray(center, mer)) result.add(vertex);
-        return result;
-    }
-
-    /** Cached ball vertices (read-only, do not modify). */
+    /** Cached ball vertices, ascending (read-only, do not modify). */
     public int[] ballVertexArray(int center, int mer) {
         return accelerator.ballVertexArray(center, mer);
     }
@@ -237,17 +166,9 @@ public final class MultiGraph {
         accelerator.clearBallCaches();
     }
 
-    /**
-     * Makes {@code ballVertices(center, mer)} the active membership view and returns its
-     * cached vertex list. Only one view is active at a time; a nested call replaces it.
-     */
-    public int[] activateBallView(int center, int mer) {
-        return accelerator.activateBallView(center, mer);
-    }
-
-    /** True when {@code vertex} is inside the ball passed to the last {@link #activateBallView}. */
-    public boolean isInActiveBall(int vertex) {
-        return accelerator.isInActiveBall(vertex);
+    /** True when {@code vertex} is in {@code ball}, an array returned by {@link #ballVertexArray}. */
+    public static boolean ballContains(int[] ball, int vertex) {
+        return GraphAccelerator.ballContains(ball, vertex);
     }
 
     /**
@@ -262,48 +183,42 @@ public final class MultiGraph {
 
     /** True iff every (type,multiplicity) component of {@code edgeLabel} holds between x,y. */
     public boolean edgeLabelSatisfied(int x, int y, VecLabel edgeLabel) {
-        int slot = pairSlot(x, y);
-        return slot >= 0 && edgeLabelSatisfiedAtSlot(slot, edgeLabel);
+        EdgeBundle bundle = bundle(x, y);
+        return bundle != null && bundle.satisfies(edgeLabel);
+    }
+
+    /**
+     * Like {@link #edgeLabelSatisfied} for the edge to {@code neighborIds(vertex)[neighborIndex]},
+     * without searching for the pair.
+     */
+    public boolean edgeLabelSatisfiedAt(int vertex, int neighborIndex, VecLabel edgeLabel) {
+        return neighborBundles[vertex][neighborIndex].satisfies(edgeLabel);
     }
 
     /** True iff some neighbour of {@code vertex} has {@code label} and satisfies the edge label. */
     public boolean hasNeighborMatching(int vertex, int label, VecLabel edgeLabel) {
         int[] ids = neighborIds[vertex];
-        int[] slots = neighborPairSlots[vertex];
+        EdgeBundle[] bundlesOfVertex = neighborBundles[vertex];
         for (int index = 0; index < ids.length; index++) {
-            if (vertexLabels[ids[index]] == label
-                    && edgeLabelSatisfiedAtSlot(slots[index], edgeLabel)) {
+            if (vertexLabels[ids[index]] == label && bundlesOfVertex[index].satisfies(edgeLabel)) {
                 return true;
             }
         }
         return false;
     }
 
-    private boolean edgeLabelSatisfiedAtSlot(int slot, VecLabel edgeLabel) {
-        int[] types = pairTypes[slot];
-        int[] counts = pairTypeCounts[slot];
-        for (int index = 0, componentCount = edgeLabel.componentCount();
-                index < componentCount; index++) {
-            VecLabel.Comp component = edgeLabel.component(index);
-            int typeIndex = indexOfType(types, component.type());
-            if (typeIndex < 0 || counts[typeIndex] < component.multiplicity()) return false;
-        }
-        return true;
-    }
-
     /** w(x,y,edgeLabel): sum of the top-{@code multiplicity} weights for each component. */
     public double pairWeight(int x, int y, VecLabel edgeLabel) {
-        int slot = pairSlot(x, y);
-        if (slot < 0) return 0;
-        int[] types = pairTypes[slot];
+        EdgeBundle bundle = bundle(x, y);
+        if (bundle == null) return 0;
         double total = 0;
-        for (int index = 0, componentCount = edgeLabel.componentCount();
-                index < componentCount; index++) {
+        for (int index = 0, count = edgeLabel.componentCount(); index < count; index++) {
             VecLabel.Comp component = edgeLabel.component(index);
-            int typeIndex = indexOfType(types, component.type());
+            int typeIndex = bundle.indexOfType(component.type());
             if (typeIndex < 0) continue;
-            double[] weights = pairWeightsByType[slot][typeIndex];
-            for (int rank = 0; rank < component.multiplicity(); rank++) total += weights[rank];
+            for (int rank = 0; rank < component.multiplicity(); rank++) {
+                total += bundle.weights()[typeIndex][rank];
+            }
         }
         return total;
     }
@@ -316,33 +231,24 @@ public final class MultiGraph {
 
     /** Max external utility over the types present between x,y. */
     public double maxExternalUtility(int x, int y) {
-        int slot = pairSlot(x, y);
-        return slot < 0 ? Double.NEGATIVE_INFINITY : pairMaxExternalUtility[slot];
+        EdgeBundle bundle = bundle(x, y);
+        return bundle == null ? Double.NEGATIVE_INFINITY : bundle.maxExternalUtility();
     }
 
     /** Number of parallel edges of {@code type} between x,y (0 if none). */
     public int parallelEdgeCount(int x, int y, int type) {
-        int slot = pairSlot(x, y);
-        if (slot < 0) return 0;
-        int typeIndex = indexOfType(pairTypes[slot], type);
-        return typeIndex < 0 ? 0 : pairTypeCounts[slot][typeIndex];
-    }
-
-    public boolean hasEdge(int x, int y) {
-        return pairSlot(x, y) >= 0;
+        EdgeBundle bundle = bundle(x, y);
+        if (bundle == null) return 0;
+        int typeIndex = bundle.indexOfType(type);
+        return typeIndex < 0 ? 0 : bundle.counts()[typeIndex];
     }
 
     /** All per-instance edge weights, flattened (for offline analysis). */
     public double[] allWeightsFlat() {
-        List<Double> collected = new ArrayList<>();
-        for (double[][] weightsPerType : pairWeightsByType) {
-            for (double[] weights : weightsPerType) {
-                for (double weight : weights) collected.add(weight);
-            }
-        }
-        double[] flattened = new double[collected.size()];
-        for (int index = 0; index < flattened.length; index++) flattened[index] = collected.get(index);
-        return flattened;
+        return bundles.stream()
+                .flatMap(bundle -> Arrays.stream(bundle.weights()))
+                .flatMapToDouble(Arrays::stream)
+                .toArray();
     }
 
     /** One 1-edge seed type, with {@code labelLow <= labelHigh}. */
@@ -368,19 +274,17 @@ public final class MultiGraph {
      * same order as Algorithms 1-2 of the paper instead of hash order.
      */
     public Set<SeedType> seedTypes() {
-        Set<SeedType> result = new java.util.TreeSet<>();
-        for (int slot = 0; slot < pairEndpointA.length; slot++) {
-            int labelLow = Math.min(vertexLabels[pairEndpointA[slot]],
-                    vertexLabels[pairEndpointB[slot]]);
-            int labelHigh = Math.max(vertexLabels[pairEndpointA[slot]],
-                    vertexLabels[pairEndpointB[slot]]);
-            int[] types = pairTypes[slot];
-            int[] counts = pairTypeCounts[slot];
-            List<int[]> availableByType = new ArrayList<>(types.length);
+        Set<SeedType> result = new TreeSet<>();
+        for (EdgeBundle bundle : bundles) {
+            int labelA = vertexLabels[bundle.endpointA()];
+            int labelB = vertexLabels[bundle.endpointB()];
+            int labelLow = Math.min(labelA, labelB);
+            int labelHigh = Math.max(labelA, labelB);
+            List<int[]> availableByType = new ArrayList<>(bundle.types().length);
             int totalParallelEdges = 0;
-            for (int index = 0; index < types.length; index++) {
-                availableByType.add(new int[] {types[index], counts[index]});
-                totalParallelEdges += counts[index];
+            for (int index = 0; index < bundle.types().length; index++) {
+                availableByType.add(new int[] {bundle.types()[index], bundle.counts()[index]});
+                totalParallelEdges += bundle.counts()[index];
             }
             generateEdgeLabelVectors(availableByType, 0, totalParallelEdges,
                     new ArrayList<>(), components -> {
@@ -398,7 +302,7 @@ public final class MultiGraph {
     private static void generateEdgeLabelVectors(List<int[]> availableByType, int typeIndex,
                                                  int remainingMultiplicity,
                                                  List<VecLabel.Comp> currentComponents,
-                                                 java.util.function.Consumer<List<VecLabel.Comp>> emit) {
+                                                 Consumer<List<VecLabel.Comp>> emit) {
         if (typeIndex == availableByType.size()) {
             emit.accept(currentComponents);
             return;
@@ -422,9 +326,5 @@ public final class MultiGraph {
             values[low] = values[high];
             values[high] = swap;
         }
-    }
-
-    private static long pairKey(int lowEndpoint, int highEndpoint) {
-        return ((long) lowEndpoint << 32) | (highEndpoint & 0xffffffffL);
     }
 }

@@ -71,11 +71,6 @@ public final class MgDFSCode {
         return vertexLabels[vertex];
     }
 
-    /** DFS-tree parent via forward edges; -1 for the root. */
-    public int parentOf(int vertex) {
-        return parents[vertex];
-    }
-
     /** Rightmost path, rightmost vertex first, ending at vertex 0. */
     public int[] rightmostPath() {
         return rightmostPath.clone();
@@ -125,7 +120,7 @@ public final class MgDFSCode {
         return keyOf(List.of(edges).subList(0, edges.length - 1));
     }
 
-    public static String keyOf(List<MgEdgeTuple> tuples) {
+    private static String keyOf(List<MgEdgeTuple> tuples) {
         StringBuilder sb = new StringBuilder();
         for (MgEdgeTuple e : tuples) sb.append(e);
         return sb.toString();

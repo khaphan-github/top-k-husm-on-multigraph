@@ -7,6 +7,7 @@ import topk.husm.mg.log.MgLog;
 import topk.husm.mg.log.MgProfile;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -69,42 +70,44 @@ public final class MgOccurrences {
             } else if (seededFromParent) {
                 domain.addAll(parentImages.images(vertex));
             } else {
-                outer:
                 for (int graphVertex : smallestPosting(graph, vertexLabels, vertex,
                         neighbors[vertex])) {
-                    for (Neighbor neighbor : neighbors[vertex]) {
-                        if (!graph.hasNeighborMatching(graphVertex,
-                                vertexLabels[neighbor.vertex()], neighbor.edgeLabel())) {
-                            continue outer;
-                        }
+                    if (matchesAllNeighbors(graph, graphVertex, vertexLabels, neighbors[vertex])) {
+                        domain.add(graph.boxedVertex(graphVertex));
                     }
-                    domain.add(graph.boxedVertex(graphVertex));
                 }
             }
             domains.add(domain);
         }
         MgProfile.end("occ/domains");
 
-        // dfsParent[v] = the earliest pattern vertex adjacent to v; the search maps it first.
+        // dfsParent[v] = the earliest pattern vertex adjacent to v; the search maps it first and
+        // takes candidates from its neighbour list. The other earlier neighbours are checked
+        // pair by pair.
         int[] dfsParent = new int[vertexCount]; // dfsParent[0] unused
-        List<List<Neighbor>> earlierNeighbors = new ArrayList<>(vertexCount);
+        VecLabel[] parentEdgeLabel = new VecLabel[vertexCount];
+        List<List<Neighbor>> otherEarlierNeighbors = new ArrayList<>(vertexCount);
         for (int vertex = 0; vertex < vertexCount; vertex++) {
-            List<Neighbor> earlier = new ArrayList<>();
-            int smallestEarlierVertex = Integer.MAX_VALUE;
+            Neighbor parent = null;
             for (Neighbor neighbor : neighbors[vertex]) {
-                if (neighbor.vertex() < vertex) {
-                    earlier.add(neighbor);
-                    smallestEarlierVertex = Math.min(smallestEarlierVertex, neighbor.vertex());
+                if (neighbor.vertex() < vertex
+                        && (parent == null || neighbor.vertex() < parent.vertex())) {
+                    parent = neighbor;
                 }
             }
-            earlierNeighbors.add(earlier);
+            List<Neighbor> others = new ArrayList<>();
+            for (Neighbor neighbor : neighbors[vertex]) {
+                if (neighbor.vertex() < vertex && neighbor != parent) others.add(neighbor);
+            }
+            otherEarlierNeighbors.add(others);
             if (vertex > 0) {
-                if (smallestEarlierVertex == Integer.MAX_VALUE) {
+                if (parent == null) {
                     throw new IllegalStateException("pattern vertex " + vertex
                             + " has no earlier neighbour"
                             + " -- edges are not in DFS-code order");
                 }
-                dfsParent[vertex] = smallestEarlierVertex;
+                dfsParent[vertex] = parent.vertex();
+                parentEdgeLabel[vertex] = parent.edgeLabel();
             }
         }
 
@@ -112,7 +115,7 @@ public final class MgOccurrences {
         for (int vertex = 0; vertex < vertexCount; vertex++) confirmedImages.add(new HashSet<>());
 
         OccurrenceSearch search = new OccurrenceSearch(graph, mer, domains, dfsParent,
-                earlierNeighbors, vertexCount);
+                parentEdgeLabel, otherEarlierNeighbors, vertexCount);
         MgProfile.begin();
         for (int patternVertex = 0; patternVertex < vertexCount; patternVertex++) {
             for (int graphVertex : new ArrayList<>(domains.get(patternVertex))) {
@@ -132,11 +135,23 @@ public final class MgOccurrences {
             MgLog.trace("images: vertices=%d edges=%d mer=%d incremental=%s domains=%s"
                             + " -> images=%s steps=%d",
                     vertexCount, patternEdges.size(), mer, parentImages != null,
-                    formatColumnSizes(domains), formatColumnSizes(confirmedImages),
+                    CMNITable.formatSizes(domains), CMNITable.formatSizes(confirmedImages),
                     search.stepCount);
         }
         MgProfile.end("occ");
         return new CMNITable(confirmedImages);
+    }
+
+    /** True when {@code graphVertex} has a matching neighbour for every pattern neighbour. */
+    private static boolean matchesAllNeighbors(MultiGraph graph, int graphVertex,
+                                               int[] vertexLabels, List<Neighbor> neighbors) {
+        for (Neighbor neighbor : neighbors) {
+            if (!graph.hasNeighborMatching(graphVertex, vertexLabels[neighbor.vertex()],
+                    neighbor.edgeLabel())) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -161,16 +176,6 @@ public final class MgOccurrences {
                         .mapToInt(Integer::intValue).toArray();
     }
 
-    private static String formatColumnSizes(List<Set<Integer>> columns) {
-        StringBuilder text = new StringBuilder(2 + columns.size() * 4);
-        text.append('[');
-        for (int column = 0; column < columns.size(); column++) {
-            if (column > 0) text.append(',');
-            text.append(columns.get(column).size());
-        }
-        return text.append(']').toString();
-    }
-
     /**
      * Backtracking search for one MER-valid occurrence in which pattern vertex
      * {@code forcedPatternVertex} is mapped to graph vertex {@code forcedGraphVertex}.
@@ -180,7 +185,8 @@ public final class MgOccurrences {
         private final int mer;
         private final List<Set<Integer>> domains;
         private final int[] dfsParent;
-        private final List<List<Neighbor>> earlierNeighbors;
+        private final VecLabel[] parentEdgeLabel;
+        private final List<List<Neighbor>> otherEarlierNeighbors;
         private final int vertexCount;
         private final boolean countSteps;
         /** mapping[patternVertex] = graph vertex, or -1 while unmapped. */
@@ -188,14 +194,18 @@ public final class MgOccurrences {
         private long stepCount;
         private int forcedPatternVertex;
         private int forcedGraphVertex;
+        /** Ball of mapping[0], set when the search reaches pattern vertex 1. */
+        private int[] ball;
 
         OccurrenceSearch(MultiGraph graph, int mer, List<Set<Integer>> domains, int[] dfsParent,
-                         List<List<Neighbor>> earlierNeighbors, int vertexCount) {
+                         VecLabel[] parentEdgeLabel, List<List<Neighbor>> otherEarlierNeighbors,
+                         int vertexCount) {
             this.graph = graph;
             this.mer = mer;
             this.domains = domains;
             this.dfsParent = dfsParent;
-            this.earlierNeighbors = earlierNeighbors;
+            this.parentEdgeLabel = parentEdgeLabel;
+            this.otherEarlierNeighbors = otherEarlierNeighbors;
             this.vertexCount = vertexCount;
             this.countSteps = MgLog.isTrace();
             this.mapping = new int[vertexCount];
@@ -205,7 +215,7 @@ public final class MgOccurrences {
         int[] solve(int forcedPatternVertex, int forcedGraphVertex) {
             this.forcedPatternVertex = forcedPatternVertex;
             this.forcedGraphVertex = forcedGraphVertex;
-            java.util.Arrays.fill(mapping, -1);
+            Arrays.fill(mapping, -1);
             return search(0) ? mapping.clone() : null;
         }
 
@@ -213,17 +223,26 @@ public final class MgOccurrences {
             if (countSteps) stepCount++;
             if (patternVertex == vertexCount) return true;
             if (patternVertex == 0) return searchFirstVertex();
-            // The ball of mapping[0] is the active membership view (set once at depth 1).
-            if (patternVertex == 1) graph.activateBallView(mapping[0], mer);
-            int[] candidateVertices = graph.neighborIds(mapping[dfsParent[patternVertex]]);
-            for (int graphVertex : candidateVertices) {
+            // Every later vertex must lie in the ball of mapping[0].
+            if (patternVertex == 1) ball = graph.ballVertexArray(mapping[0], mer);
+            int parentVertex = mapping[dfsParent[patternVertex]];
+            // neighbours of mapping[0] are always inside its ball (mer >= 1)
+            boolean parentIsCenter = dfsParent[patternVertex] == 0 && mer >= 1;
+            int[] candidateVertices = graph.neighborIds(parentVertex);
+            for (int candidateIndex = 0; candidateIndex < candidateVertices.length;
+                    candidateIndex++) {
+                int graphVertex = candidateVertices[candidateIndex];
                 if (patternVertex == forcedPatternVertex && graphVertex != forcedGraphVertex) {
                     continue;
                 }
                 if (isVertexAlreadyMapped(graphVertex, patternVertex)) continue;
-                if (!graph.isInActiveBall(graphVertex)) continue;
                 if (!domains.get(patternVertex).contains(graph.boxedVertex(graphVertex))) continue;
-                if (!allEarlierNeighborsCompatible(patternVertex, graphVertex)) continue;
+                if (!graph.edgeLabelSatisfiedAt(parentVertex, candidateIndex,
+                        parentEdgeLabel[patternVertex])) {
+                    continue;
+                }
+                if (!otherEarlierNeighborsCompatible(patternVertex, graphVertex)) continue;
+                if (!parentIsCenter && !MultiGraph.ballContains(ball, graphVertex)) continue;
                 mapping[patternVertex] = graphVertex;
                 if (search(patternVertex + 1)) return true;
                 mapping[patternVertex] = -1;
@@ -240,7 +259,7 @@ public final class MgOccurrences {
                 return false;
             }
             // mapping[0] may map to any in-ball vertex, in cached ball order.
-            for (int graphVertex : graph.activateBallView(forcedGraphVertex, mer)) {
+            for (int graphVertex : graph.ballVertexArray(forcedGraphVertex, mer)) {
                 if (!domains.get(0).contains(graphVertex)) continue;
                 mapping[0] = graphVertex;
                 if (search(1)) return true;
@@ -257,9 +276,9 @@ public final class MgOccurrences {
             return false;
         }
 
-        /** True when every earlier neighbour of {@code patternVertex} stays compatible. */
-        private boolean allEarlierNeighborsCompatible(int patternVertex, int graphVertex) {
-            for (Neighbor neighbor : earlierNeighbors.get(patternVertex)) {
+        /** True when every earlier neighbour other than the DFS parent stays compatible. */
+        private boolean otherEarlierNeighborsCompatible(int patternVertex, int graphVertex) {
+            for (Neighbor neighbor : otherEarlierNeighbors.get(patternVertex)) {
                 if (!graph.edgeLabelSatisfied(mapping[neighbor.vertex()], graphVertex,
                         neighbor.edgeLabel())) {
                     return false;
