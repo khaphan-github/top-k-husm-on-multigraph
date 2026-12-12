@@ -4,6 +4,7 @@
     plot_job.py            latest run
     plot_job.py RUN_ID     one run
     plot_job.py --all      every run
+    plot_job.py --theme slides     redraw with another theme (see --help)
 
 Plots go to <run>/plots/. Started automatically by bench.py every `run.plot_every_min`
 minutes and when the run ends; run it by hand for any other run. A run is redrawn only
@@ -26,17 +27,18 @@ import benchmark.libs.orchestrator.config as config  # noqa: E402
 from benchmark.libs.orchestrator.notify import send_report  # noqa: E402
 from benchmark.libs.orchestrator.store import Run  # noqa: E402
 from benchmark.libs.visualize.utils.report import ReportViewer  # noqa: E402
+from benchmark.libs.visualize.utils.themes import DEFAULT_THEME, THEMES  # noqa: E402
 
 
-def draw(run: Run) -> str:
+def draw(run: Run, theme: str) -> str:
     csv = run.export_csv()
-    digest = hashlib.sha1(csv.read_bytes()).hexdigest()
+    digest = hashlib.sha1(csv.read_bytes() + theme.encode()).hexdigest()
     plots, stamp = run.dir / "plots", run.dir / "plots" / ".stamp"
     if stamp.exists() and stamp.read_text() == digest:
         return "unchanged"
     plots.mkdir(exist_ok=True)
     try:
-        ReportViewer(csv, out_dir=plots).plot_all(show=False, close=True)
+        ReportViewer(csv, out_dir=plots, theme=theme).plot_all(show=False, close=True)
     except ValueError as err:   # no finished cell yet
         return f"nothing to plot ({err})"
     stamp.write_text(digest)
@@ -48,9 +50,12 @@ def main() -> int:
     ap.add_argument("run_id", nargs="?")
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--config", default="benchmark/cli/benchmark.yaml")
+    ap.add_argument("--theme", choices=sorted(THEMES), help="default: run.plot_theme of --config")
     args = ap.parse_args()
 
-    root = Path(config.load(Path(args.config)).run.get("output_root", "benchmark/results"))
+    run_cfg = config.load(Path(args.config)).run
+    theme = args.theme or str(run_cfg.get("plot_theme") or DEFAULT_THEME)
+    root = Path(run_cfg.get("output_root", "benchmark/results"))
     root.mkdir(parents=True, exist_ok=True)
     with (root / ".plot.lock").open("w") as lock:
         try:
@@ -60,7 +65,7 @@ def main() -> int:
             return 0
         runs = Run.all(root) if args.all else [Run.find(root, args.run_id)]
         for run in runs:
-            print(f"{run.id}: {draw(run)}")
+            print(f"{run.id}: {draw(run, theme)}")
             if (run.dir / "plots" / ".stamp").exists():
                 print(f"{run.id}: {send_report(run, run.dir / 'plots')}")
     return 0

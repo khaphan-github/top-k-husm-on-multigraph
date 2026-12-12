@@ -5,7 +5,7 @@ Checks two consistency properties of `MgTopKMain --out FILE` reports:
 1. **Top-K**: the top-10 patterns of a `K=10` run must also be the top-10 of a
    `K=50` run (same DFS codes and utilities; ties at the cutoff are reported as
    `WARN`, not as failures).
-2. **Bound**: `--ieu-bound ivu`, `eu` and `ceu` change pruning only, so the
+2. **Bound**: `--use-bound ivu`, `eu`, `ceu` and `tub` change pruning only, so the
    top-K patterns must be identical for the same `K`.
 
 ## 1. Generate reports
@@ -18,7 +18,7 @@ for K in 10 50; do
     java -cp artifact/target/top-k-husm-mg-0.1.0-SNAPSHOT.jar \
       topk.husm.mg.cli.MgTopKMain college-msg \
       --edges-file benchmark/dataset/formated/college-msg.txt \
-      --K "$K" --ieu-bound "$B" \
+      --K "$K" --use-bound "$B" \
       --out "benchmark/results/reports/college-msg-K${K}-${B}.txt"
   done
 done

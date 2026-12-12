@@ -21,7 +21,7 @@ from pathlib import Path
 HEADER = ("cell,timestamp,status,dataset,K,mer,nlabels,wdist,label_mode,ieu_bound,"
           "incremental_domains,evaluated,expanded,pruned,theta,cpu_ms,wall_ms,"
           "mem_logger_peak_bytes,mem_logger_interval_ms,mem_logger_samples,"
-          "warmup,repeats,mem_live_bytes").split(",")
+          "warmup,repeats,mem_live_bytes,allocated_bytes").split(",")
 TERMINAL = {"ok", "timeout", "skipped"}   # anything else (failed) is retried on resume
 _RUN_ID = re.compile(r"^\d{8}-\d{6}")
 

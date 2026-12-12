@@ -28,23 +28,20 @@ import matplotlib as mpl
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 from matplotlib.ticker import FuncFormatter, LogLocator
 
+from .themes import DEFAULT_THEME, FALLBACK, get_theme
+
 # ---------------------------------------------------------------- constants
-#: Okabe-Ito: an toàn cho người mù màu.
-PALETTE = ["#0072B2", "#E69F00", "#009E73", "#D55E00",
-           "#CC79A7", "#56B4E9", "#F0E442", "#4D4D4D"]
-
-BAR_EDGE = "#1a1a1a"
-GRID_COLOR = "#dcdcdc"
-
 #: metric column -> (ylabel, short title)
 METRICS = {
     "time_s": ("Runtime (s)", "Runtime"),
     #: bộ nhớ duy nhất của dự án — convention SPMF MemoryLogger
     #: (Runtime.totalMemory() - freeMemory(), không ép GC)
     "mem_logger_mb": ("Peak memory (MB)", "Peak memory (SPMF)"),
+    "allocated_mb": ("Total allocated (MB)", "Total allocation"),
     "patterns": ("Evaluated patterns", "Evaluated patterns"),
 }
 
@@ -52,7 +49,7 @@ NUMERIC_COLS = [
     "K", "mer", "nlabels", "theta", "evaluated", "expanded", "pruned",
     "cpu_ms", "wall_ms",
     "mem_logger_peak_bytes", "mem_logger_interval_ms", "mem_logger_samples",
-    "warmup", "repeats",
+    "warmup", "repeats", "allocated_bytes",
 ]
 
 REQUIRED_COLS = {
@@ -60,6 +57,7 @@ REQUIRED_COLS = {
 }
 
 _STYLE_APPLIED = False
+_THEME = get_theme(DEFAULT_THEME)
 
 
 # ------------------------------------------------------------------- paths
@@ -133,6 +131,10 @@ def load_runs(csv_path, status_ok_only: bool = True,
         runs["mem_logger_peak_bytes"] / 2**20
         if "mem_logger_peak_bytes" in runs.columns else np.nan
     )
+    # absent in runs made before the column existed
+    runs["allocated_mb"] = (
+        runs["allocated_bytes"] / 2**20 if "allocated_bytes" in runs.columns else np.nan
+    )
     runs["patterns"] = runs["evaluated"]
 
     if status_ok_only and "status" in runs.columns:
@@ -184,11 +186,75 @@ def set_paper_style(base_size: int = 9) -> None:
     })
 
 
+def apply_theme(name: str | None = None):
+    """Selects the theme of every figure drawn afterwards and returns it."""
+    global _STYLE_APPLIED, _THEME
+    _THEME = get_theme(name)
+    set_paper_style(_THEME.base_size)
+    mpl.rcParams.update({
+        "font.family": _THEME.font_family,
+        f"font.{_THEME.font_family}": list(_THEME.fonts),
+        "mathtext.fontset": "stix" if _THEME.font_family == "serif" else "dejavusans",
+        "hatch.linewidth": 0.5,
+        "figure.facecolor": _THEME.background,
+        "axes.facecolor": _THEME.background,
+        "savefig.facecolor": _THEME.background,
+        "text.color": _THEME.ink,
+        "axes.labelcolor": _THEME.ink,
+        "axes.edgecolor": _THEME.ink,
+        "xtick.color": _THEME.ink,
+        "ytick.color": _THEME.ink,
+    })
+    _STYLE_APPLIED = True
+    return _THEME
+
+
 def ensure_style() -> None:
-    global _STYLE_APPLIED
     if not _STYLE_APPLIED:
-        set_paper_style()
-        _STYLE_APPLIED = True
+        apply_theme(DEFAULT_THEME)
+
+
+def _bar_style(name, index: int) -> dict:
+    """Bar look of one series, keyed by its name."""
+    color = _THEME.colors.get(str(name), FALLBACK[index % len(FALLBACK)])
+    if name is None:
+        color = next(iter(_THEME.colors.values()))
+    hatch = _THEME.hatches.get(str(name), "")
+    # a hatch is drawn in the edge color, so hatched bars need a dark edge
+    return {"facecolor": color, "hatch": hatch, "edgecolor": _THEME.bar_edge,
+            "linewidth": _THEME.bar_edge_width}
+
+
+def _line_style(name, index: int) -> dict:
+    color = _bar_style(name, index)["facecolor"]
+    return {"color": color,
+            "linestyle": (_THEME.linestyles or {}).get(str(name), "-"),
+            "linewidth": _THEME.line_width,
+            "marker": (_THEME.markers or {}).get(str(name), "o"),
+            "markersize": _THEME.marker_size,
+            "markeredgecolor": color,
+            # hollow markers for all but the last series keep overlapping points readable
+            "markerfacecolor": color if str(name) == "TUB" else _THEME.background}
+
+
+def _draw_series(ax, centers, series, err, name, index: int, count: int) -> None:
+    """One hue of a panel, as a group of bars or as a line."""
+    label = None if name is None else str(name)
+    error_kw = {"elinewidth": 0.7, "capthick": 0.7, "ecolor": _THEME.ink}
+    if _THEME.kind == "line":
+        ax.errorbar(centers, series, yerr=err, label=label, capsize=2.2 if err is not None else 0,
+                    zorder=3 + index, **error_kw, **_line_style(name, index))
+        return
+    width = 0.8 / count
+    ax.bar(centers + (index - (count - 1) / 2) * width, series, width=width * 0.9,
+           label=label, yerr=err, capsize=2.2 if err is not None else 0,
+           error_kw=error_kw, zorder=3, **_bar_style(name, index))
+
+
+def _legend_handle(name, index: int):
+    if _THEME.kind == "line":
+        return Line2D([], [], label=str(name), **_line_style(name, index))
+    return Patch(**_bar_style(name, index), label=str(name))
 
 
 # ------------------------------------------------------------------ helpers
@@ -284,7 +350,6 @@ def plot_facet_bars(df: pd.DataFrame, metric: str, ylabel: str | None = None, *,
     flat = axes.ravel()
 
     nh = max(len(hues), 1)
-    width = 0.8 / nh
     centers = np.arange(len(xcats))
     facet_label = facet_name or facet.upper()
 
@@ -301,19 +366,7 @@ def plot_facet_bars(df: pd.DataFrame, metric: str, ylabel: str | None = None, *,
                 sd = sub.set_index(x)["std"].reindex(xcats).fillna(0).to_numpy(dtype=float)
                 err = np.minimum(sd, series * 0.9) if use_log else sd
 
-            ax.bar(
-                centers + (j - (nh - 1) / 2) * width,
-                series,
-                width=width * 0.9,
-                color=PALETTE[j % len(PALETTE)],
-                edgecolor=BAR_EDGE,
-                linewidth=0.45,
-                label=None if h is None else str(h),
-                yerr=err,
-                capsize=2.2 if err is not None else 0,
-                error_kw={"elinewidth": 0.7, "capthick": 0.7, "ecolor": "#333333"},
-                zorder=3,
-            )
+            _draw_series(ax, centers, series, err, h, j, nh)
 
         ax.set_title(f"{facet_label}={_fmt_cat(f)}", fontweight="bold", pad=6)
         ax.set_xticks(centers)
@@ -332,7 +385,7 @@ def plot_facet_bars(df: pd.DataFrame, metric: str, ylabel: str | None = None, *,
             ax.set_ylim(bottom=0)
 
         ax.yaxis.set_major_formatter(FuncFormatter(_fmt_axis))
-        ax.grid(axis="y", color=GRID_COLOR, linestyle="-", linewidth=0.6, zorder=0)
+        ax.grid(axis="y", color=_THEME.grid_color, linestyle="-", linewidth=0.6, zorder=0)
         ax.set_axisbelow(True)
         ax.tick_params(length=2.5, width=0.7, pad=2)
 
@@ -341,17 +394,17 @@ def plot_facet_bars(df: pd.DataFrame, metric: str, ylabel: str | None = None, *,
 
     if legend and len(hues) > 1:
         handles = [
-            Patch(facecolor=PALETTE[j % len(PALETTE)], edgecolor=BAR_EDGE,
-                  linewidth=0.45, label=str(h))
+            _legend_handle(h, j)
             for j, h in enumerate(hues)
         ]
         fig.legend(handles, [str(h) for h in hues], loc="upper center",
                    ncol=len(hues), frameon=False, bbox_to_anchor=(0.5, 1.0),
-                   handlelength=1.4, columnspacing=1.4)
+                   handlelength=2.6 if _THEME.kind == "line" else 1.4,
+                   columnspacing=1.4)
 
     if caption:
         fig.text(0.5, 0.012, caption, ha="center", va="bottom",
-                 fontsize=mpl.rcParams["font.size"], color="#333333")
+                 fontsize=mpl.rcParams["font.size"], color=_THEME.ink)
 
     fig.tight_layout(rect=(0, foot, 1, head))
 
@@ -468,20 +521,22 @@ def plot_dataset_grid(df: pd.DataFrame, metric: str, ylabel: str | None = None, 
     blocks = math.ceil(len(ds_list) / ncols)
     nrows = blocks * len(row_list)
 
-    head = 0.94 if (legend and len(hues) > 1) else 1.0
-    foot = 0.07 if caption else 0.0
+    has_legend = legend and len(hues) > 1
     left = 0.075 if row else 0.02
     fig, axes = plt.subplots(
         nrows, ncols, squeeze=False,
         figsize=(panel_size[0] * ncols + 0.40 * (ncols - 1) + 0.35,
                  panel_size[1] * nrows + 0.60 * (nrows - blocks)
                  + (0.45 if blocks > 1 else 0.0)
-                 + (0.30 if caption else 0.0) + (0.24 if head < 1 else 0.0)),
+                 + (0.30 if caption else 0.0) + (0.24 if has_legend else 0.0)),
         sharey=False,
     )
+    # legend and caption take a fixed height in inches, whatever the number of rows
+    height = fig.get_figheight()
+    head = 1 - 0.30 / height if has_legend else 1.0
+    foot = 0.28 / height if caption else 0.0
 
     nh = max(len(hues), 1)
-    width = 0.8 / nh
     centers = np.arange(len(xcats))
     panel_axes: dict[tuple[int, int, int], plt.Axes] = {}
     panel_vals: dict[tuple[int, int, int], list[float]] = {}
@@ -509,20 +564,7 @@ def plot_dataset_grid(df: pd.DataFrame, metric: str, ylabel: str | None = None, 
                         sd = (sub.groupby(x)["std"].first()
                               .reindex(xcats).fillna(0.0).to_numpy(dtype=float))
                         err = np.minimum(sd, series * 0.9) if use_log else sd
-                    ax.bar(
-                        centers + (j - (nh - 1) / 2) * width,
-                        series,
-                        width=width * 0.9,
-                        color=PALETTE[j % len(PALETTE)],
-                        edgecolor=BAR_EDGE,
-                        linewidth=0.45,
-                        label=None if h is None else str(h),
-                        yerr=err,
-                        capsize=2.0 if err is not None else 0,
-                        error_kw={"elinewidth": 0.6, "capthick": 0.6,
-                                  "ecolor": "#333333"},
-                        zorder=3,
-                    )
+                    _draw_series(ax, centers, series, err, h, j, nh)
                     vals.extend(float(v) for v in series
                                 if np.isfinite(v) and v > 0)
 
@@ -561,7 +603,7 @@ def plot_dataset_grid(df: pd.DataFrame, metric: str, ylabel: str | None = None, 
                 ax.set_yscale("log")
                 ax.yaxis.set_major_locator(LogLocator(base=10, numticks=8))
             ax.yaxis.set_major_formatter(FuncFormatter(_fmt_axis))
-            ax.grid(axis="y", color=GRID_COLOR, linewidth=0.6, zorder=0)
+            ax.grid(axis="y", color=_THEME.grid_color, linewidth=0.6, zorder=0)
             ax.set_axisbelow(True)
             ax.tick_params(length=2.5, width=0.7, pad=2)
         else:
@@ -592,17 +634,17 @@ def plot_dataset_grid(df: pd.DataFrame, metric: str, ylabel: str | None = None, 
 
     if legend and len(hues) > 1:
         handles = [
-            Patch(facecolor=PALETTE[j % len(PALETTE)], edgecolor=BAR_EDGE,
-                  linewidth=0.45, label=str(h))
+            _legend_handle(h, j)
             for j, h in enumerate(hues)
         ]
         fig.legend(handles, [str(h) for h in hues], loc="upper center",
                    ncol=len(hues), frameon=False, bbox_to_anchor=(0.5, 1.0),
-                   handlelength=1.4, columnspacing=1.4)
+                   handlelength=2.6 if _THEME.kind == "line" else 1.4,
+                   columnspacing=1.4)
 
     if caption:
         fig.text(0.5, 0.012, caption, ha="center", va="bottom",
-                 fontsize=mpl.rcParams["font.size"], color="#333333")
+                 fontsize=mpl.rcParams["font.size"], color=_THEME.ink)
 
     fig.tight_layout(rect=(left, foot, 1, head))
 

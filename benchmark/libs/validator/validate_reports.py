@@ -9,7 +9,7 @@ Two consistency checks over the same dataset/config:
 
 1. Top-K monotonicity: the top-10 of a K=10 run must also be the top-10 of a
    K=50 run (same DFS codes, same utility, allowing ties at the cutoff).
-2. Bound independence: changing `--ieu-bound` (ivu/eu/ceu) only changes pruning,
+2. Bound independence: changing `--use-bound` (ivu/eu/ceu/tub) only changes pruning,
    so the top-K patterns must be identical for the same K.
 
 Usage (from the repository root):

@@ -125,7 +125,7 @@ giữ **tối đa 4 cạnh song song** ⇒ trần `5^4 = 625` vector/cặp, th�
 ```bash
 java -cp artifact/target/top-k-husm-mg-0.1.0-SNAPSHOT.jar topk.husm.mg.cli.MgTopKMain \
   college-msg --edges-file benchmark/dataset/formated/college-msg.txt \
-  --K 10 --mer 1 --nlabels 20 --label-mode random --ieu-bound ivu
+  --K 10 --mer 1 --nlabels 20 --label-mode random --use-bound ivu
 ```
 
 Thêm `--out FILE` để lưu kết quả chạy ra file text (config, thống kê tìm kiếm và

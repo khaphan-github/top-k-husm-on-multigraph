@@ -45,6 +45,7 @@ class Lane:
     heap: str
     params: dict       # scalar options passed to the JVM (nlabels, wdist, ...)
     cells: list[Cell] = field(default_factory=list)
+    young: str = ""    # -Xmn; "" = sized by the JVM
 
 
 @dataclass
@@ -89,7 +90,8 @@ def load(path: Path) -> Config:
             used_cpus[cpu] = name
 
         lane = Lane(name, cpus, str(spec.get("heap") or run.get("heap") or ""),
-                    {k: v for k, v in params.items() if k not in SWEEP})
+                    {k: v for k, v in params.items() if k not in SWEEP},
+                    young=str(spec.get("young") or run.get("young") or ""))
         for ds in spec.get("datasets") or []:
             if ds not in catalog:
                 raise SystemExit(f"error: lane '{name}': unknown dataset '{ds}' (known: {', '.join(catalog)})")

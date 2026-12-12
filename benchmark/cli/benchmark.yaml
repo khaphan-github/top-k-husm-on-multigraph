@@ -6,11 +6,13 @@ run:
   output_root: benchmark/results   # each start creates <output_root>/<run_id>/
   mode: new                        # new = fresh run id | resume = continue unfinished cells
   run_id: ""                       # with mode: resume, "" = latest run
-  plot_every_min: 15               # redraw plots while running (and once at the end); 0 = off
+  plot_every_min: 1              # redraw plots while running (and once at the end); 0 = off
+  plot_theme: paper                # bar: paper | slides | ocean | mono ; line: paper-line | slides-line | mono-line | dark-line
   warmup: 1
   repeats: 3
   timeout_sec: 300                 # budget for ONE mining run (a cell = warmup+repeats runs)
-  heap: 4g                         # default -Xmx per JVM, a lane can override it
+  heap: 2g                         # default -Xmx per JVM, a lane can override it
+  young: 128m                      # -Xmn, fixed young gen so sampled peak heap has less garbage; a lane can override; "" = JVM decides
   log_level: ""                    # off | error | warn | info | debug | trace ; "" = off
   profile: ""                      # off | wall | full
 
@@ -18,34 +20,38 @@ run:
 # cpus (taskset list, "" = unpinned) must not overlap. `parameters` overrides the global ones.
 # Omit `lanes` to run every dataset sequentially in one unpinned lane.
 lanes:
-  - name: small
+  - name: dblp
     cpus: "0"
-    datasets: [sx-mathoverflow]
-  # - name: big
-  #   cpus: "1-2"
-  #   heap: 8g
-  #   datasets: [dblp-multigraph]
-  #   parameters: { mer: [1, 2] }
+    heap: 4g
+    datasets: [dblp-multigraph]
+  - name: celegans
+    cpus: "2"
+    heap: 2g
+    datasets: [celegans-connectome]
+  - name: arxiv
+    cpus: "3"
+    heap: 2g
+    datasets: [arxiv-netscience]
 
 parameters:
-  K: [10, 25, 50, 75, 100]
+  K: [100, 250, 500, 270, 1000]
   mer: [1,2,3,4]                 # pilot: mer=4 timeout ngay ở K=10 trên college-msg
   nlabels: [20]
   label_mode: [random]
   wdist: [gaussian]
-  ieu_bound: [ivu, eu, ceu]
+  ieu_bound: [ivu, eu, tub]
   incremental_domains: [false]
   enable_top_k: [true]     # false = mine every pattern with s > 0 (K and theta pruning ignored)
   min_util: [null]         # keep only patterns with u >= min_util (null/empty = no threshold)
   max_m: [null]
   max_v: [null]
-  mem_logger_ms: [100]      # the only memory metric: SPMF-style sampled used-heap peak; 0 = off
+  mem_logger_ms: [50]      # the only memory metric: SPMF-style sampled used-heap peak; 0 = off
 
 # Đã loại khỏi campaign (timeout ngay ở K=10, mer=1 trong pilot):
 #   lazega-law-firm, eu-air-transportation, sx-superuser
 datasets:
-  # - id: dblp-multigraph
-    # path: benchmark/dataset/formated/dblp-multigraph.txt
+  - id: dblp-multigraph
+    path: benchmark/dataset/formated/dblp-multigraph.txt
   # - id: bn-fly-drosophila
     # path: benchmark/dataset/formated/bn-fly-drosophila.txt
   # - id: college-msg
@@ -54,12 +60,11 @@ datasets:
     # path: benchmark/dataset/formated/email-eu-core-temporal.txt
   # - id: sx-askubuntu
     # path: benchmark/dataset/formated/sx-askubuntu.txt
-  - id: sx-mathoverflow
-    path: benchmark/dataset/formated/sx-mathoverflow.txt
-  # CoMuNe Lab multiplex networks (layer = edge type)
-  # - id: celegans-connectome
-    # path: benchmark/dataset/formated/celegans-connectome.txt
-  # - id: arxiv-netscience
-    # path: benchmark/dataset/formated/arxiv-netscience.txt
+  # - id: sx-mathoverflow
+    # path: benchmark/dataset/formated/sx-mathoverflow.txt
+  - id: celegans-connectome
+    path: benchmark/dataset/formated/celegans-connectome.txt
+  - id: arxiv-netscience
+    path: benchmark/dataset/formated/arxiv-netscience.txt
   # - id: drosophila-genetic
     # path: benchmark/dataset/formated/drosophila-genetic.txt

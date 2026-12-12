@@ -50,12 +50,14 @@ class Worker:
 
     def command(self, cell: config.Cell) -> list[str]:
         r, p = self.run_cfg, self.lane.params
-        opts = os.environ.get("BENCH_JAVA_OPTS",
-                              f"-Xms{self.lane.heap} -Xmx{self.lane.heap}" if self.lane.heap else "")
+        flags = [f"-Xms{self.lane.heap}", f"-Xmx{self.lane.heap}"] if self.lane.heap else []
+        if self.lane.young:
+            flags.append(f"-Xmn{self.lane.young}")
+        opts = os.environ.get("BENCH_JAVA_OPTS", " ".join(flags))
         cmd = ["taskset", "-c", self.lane.cpus] if self.lane.cpus else []
         cmd += ["java", *shlex.split(opts), "-cp", r["jar"], r.get("main", "topk.husm.mg.cli.MgBenchOne"),
                 cell.dataset, "--edges-file", cell.path, "--K", str(cell.K), "--mer", str(cell.mer),
-                "--ieu-bound", cell.bound, "--incremental-domains", fmt(cell.inc),
+                "--use-bound", cell.bound, "--incremental-domains", fmt(cell.inc),
                 "--enable-top-k", fmt(cell.topk)]
         for key, flag in FLAGS.items():
             value = p.get(key, r.get(key))

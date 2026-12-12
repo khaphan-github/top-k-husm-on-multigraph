@@ -24,6 +24,7 @@ import pandas as pd
 
 from .report_plots import (
     METRICS,
+    apply_theme,
     coverage_table,
     find_repo_root,
     load_runs,
@@ -41,6 +42,7 @@ DERIVED_METRICS: dict[str, tuple[str, str]] = {
 DEFAULT_METRICS: tuple[str, ...] = (
     "time_s",
     "mem_logger_mb",
+    "allocated_mb",
     "patterns",
     # "throughput",
     # "cpu_wall_ratio",
@@ -55,13 +57,13 @@ class ChartConfig:
     x: str = "K"                      # trục X
     row: str | None = "mer"           # dòng = MER (None = chỉ 1 dòng)
     hue: str | None = "ieu_bound"     # thanh trong panel: IVU / EU / CEU
-    hue_order: Sequence[str] | None = ("IVU", "EU", "CEU")
+    hue_order: Sequence[str] | None = ("IVU", "EU", "CEU", "TUB")
     dataset_order: Sequence[str] | None = None
     row_order: Sequence[float] | None = None
     x_order: Sequence[float] | None = None
     row_name: str | None = None
     x_label: str | None = None
-    xtick_format: str = "K={:g}"
+    xtick_format: str = "{:g}"
     share_y: str = "row"              # "row" | "all" | "none"
     max_cols: int = 4                 # số cột dataset tối đa trước khi xuống dòng
     log: bool | str = "auto"
@@ -82,6 +84,8 @@ class ReportViewer:
         Lọc dataset, ``None`` = lấy hết (mỗi dataset một panel).
     status_ok_only:
         Chỉ giữ dòng ``status == ok``.
+    theme:
+        tên theme (cột hoặc đường), mặc định ``"paper"``, xem ``utils/themes.py``.
     out_dir:
         Nơi lưu PNG/PDF; mặc định ``<repo>/benchmark/libs/visualize/out/report``.
     save:
@@ -98,8 +102,11 @@ class ReportViewer:
                  status_ok_only: bool = True, out_dir: str | Path | None = None,
                  root: str | Path | None = None, save: bool = True,
                  dpi: int = 300, config: ChartConfig | None = None,
+                 theme: str | None = None,
                  **chart: Any):
         self.cfg = replace(config or ChartConfig(), **chart)
+        scale = apply_theme(theme).panel_scale
+        self.cfg = replace(self.cfg, panel_size=tuple(v * scale for v in self.cfg.panel_size))
         self.source = source
         self.root = find_repo_root(root or Path.cwd())
         self.out_dir = Path(out_dir) if out_dir is not None else (
@@ -166,10 +173,10 @@ class ReportViewer:
     def summary(self) -> pd.DataFrame:
         """Bảng bộ nhớ theo dataset/MER/K/bound.
 
-        ``peak_memory`` = ``mem_logger_mb`` (convention SPMF MemoryLogger) —
-        con số duy nhất về bộ nhớ trong paper.
+        ``peak_memory`` = ``mem_logger_mb`` (convention SPMF MemoryLogger);
+        ``allocated_mb`` = tổng bộ nhớ cấp phát khi mine (không phải peak).
         """
-        cols = [c for c in ("mem_logger_mb",) if c in self.df.columns]
+        cols = [c for c in ("mem_logger_mb", "allocated_mb") if c in self.df.columns]
         keys = [k for k in (self.cfg.dataset, self.cfg.row, self.cfg.x, self.cfg.hue) if k]
         tbl = self.df.groupby(keys, observed=True)[cols].mean().round(1)
         return tbl.rename(columns={"mem_logger_mb": "peak_memory"})
@@ -261,7 +268,8 @@ class ReportViewer:
     def plot_all(self, metrics: Sequence[str] | None = None, *,
                  show: bool = True, close: bool = False) -> dict[str, Any]:
         """Vẽ tất cả metric (mặc định: :data:`DEFAULT_METRICS` có dữ liệu)."""
-        names = [m for m in (metrics or DEFAULT_METRICS) if m in self.df.columns]
+        available = self.metrics()   # drops columns with no data (older runs)
+        names = [m for m in (metrics or DEFAULT_METRICS) if m in available]
         for metric in names:
             self.plot(metric, show=False)
         if show:
