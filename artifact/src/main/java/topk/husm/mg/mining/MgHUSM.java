@@ -283,7 +283,6 @@ public final class MgHUSM {
     }
 
     private Result run() {
-        graph.clearBallCaches();
         long startNanos = System.nanoTime();
         MemoryLogger memory = MemoryLogger.getInstance();
         memory.reset();

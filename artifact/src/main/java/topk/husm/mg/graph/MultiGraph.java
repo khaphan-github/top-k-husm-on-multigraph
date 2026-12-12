@@ -156,14 +156,9 @@ public final class MultiGraph {
         return accelerator.verticesWithNeighbor(label, type, neighborLabel);
     }
 
-    /** Cached ball vertices, ascending (read-only, do not modify). */
+    /** Ball vertices, ascending. */
     public int[] ballVertexArray(int center, int mer) {
         return accelerator.ballVertexArray(center, mer);
-    }
-
-    /** Empties the ball caches, so that every mining run starts cold. */
-    public void clearBallCaches() {
-        accelerator.clearBallCaches();
     }
 
     /** True when {@code vertex} is in {@code ball}, an array returned by {@link #ballVertexArray}. */

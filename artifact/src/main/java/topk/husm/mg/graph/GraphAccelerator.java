@@ -4,8 +4,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Iterator;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -18,9 +16,6 @@ import java.util.Set;
  *   <li><b>Neighbour index</b>: (vertex label, edge type, neighbour label) to the sorted
  *       vertices having such an edge, so a candidate domain is a short posting list instead
  *       of a scan over every vertex with the label.</li>
- *   <li><b>Ball cache</b>: BFS balls in an LRU bounded by {@code -Dmg.ballCacheMb}
- *       (default 256 MB), so heap use cannot grow without limit.</li>
- *   <li><b>Ball maxima memo</b>: the two ESV maxima per centre and MER.</li>
  * </ul>
  *
  * Not thread-safe: mining is single-threaded.
@@ -31,8 +26,6 @@ final class GraphAccelerator {
     }
 
     private static final int[] NO_VERTICES = new int[0];
-    /** Approximate per-entry overhead (key, node, array header), in vertex ids. */
-    private static final int BALL_ENTRY_OVERHEAD = 24;
 
     private final int vertexCount;
     private final int[] vertexLabels;
@@ -40,16 +33,6 @@ final class GraphAccelerator {
     private final EdgeBundle[][] neighborBundles;
 
     private final Map<NeighborKey, int[]> verticesByNeighbor = new HashMap<>();
-
-    /** LRU cache of balls (access order), bounded by {@link #ballCacheCapacity}. */
-    private final LinkedHashMap<Long, int[]> ballCache = new LinkedHashMap<>(16, 0.75f, true);
-    /** Budget in cached vertex ids. */
-    private final long ballCacheCapacity =
-            Long.getLong("mg.ballCacheMb", 256L) * 1024 * 1024 / Integer.BYTES;
-    private long ballCacheSize;
-
-    /** mer -> two ball maxima per centre, for minLabel = label(centre); NaN = not computed. */
-    private final Map<Integer, double[]> ballMaximaCache = new HashMap<>();
 
     /** @param neighborBundles per vertex, the parallel edges to each entry of {@code neighborIds} */
     GraphAccelerator(int[] vertexLabels, int[][] neighborIds, EdgeBundle[][] neighborBundles) {
@@ -89,45 +72,21 @@ final class GraphAccelerator {
                 new NeighborKey(label, type, neighborLabel), NO_VERTICES);
     }
 
-    /** Cached ball vertices, ascending (read-only, do not modify). */
+    /** Ball vertices, ascending; computed by BFS on every call (not cached). */
     int[] ballVertexArray(int center, int mer) {
-        long key = ballKey(center, mer);
-        int[] cached = ballCache.get(key);
-        if (cached == null) {
-            Set<Integer> members = new HashSet<>();
-            members.add(center);
-            List<Integer> frontier = new ArrayList<>(List.of(center));
-            for (int radius = 0; radius < mer; radius++) {
-                List<Integer> nextFrontier = new ArrayList<>();
-                for (int vertex : frontier) {
-                    for (int neighbor : neighborIds[vertex]) {
-                        if (members.add(neighbor)) nextFrontier.add(neighbor);
-                    }
+        Set<Integer> members = new HashSet<>();
+        members.add(center);
+        List<Integer> frontier = new ArrayList<>(List.of(center));
+        for (int radius = 0; radius < mer; radius++) {
+            List<Integer> nextFrontier = new ArrayList<>();
+            for (int vertex : frontier) {
+                for (int neighbor : neighborIds[vertex]) {
+                    if (members.add(neighbor)) nextFrontier.add(neighbor);
                 }
-                frontier = nextFrontier;
             }
-            cached = members.stream().mapToInt(Integer::intValue).sorted().toArray();
-            ballCache.put(key, cached);
-            ballCacheSize += cached.length + BALL_ENTRY_OVERHEAD;
-            evictBalls();
+            frontier = nextFrontier;
         }
-        return cached;
-    }
-
-    /** Drops least recently used balls until the cache fits; evicted arrays stay valid. */
-    private void evictBalls() {
-        Iterator<int[]> eldest = ballCache.values().iterator();
-        while (ballCacheSize > ballCacheCapacity && eldest.hasNext()) {
-            ballCacheSize -= eldest.next().length + BALL_ENTRY_OVERHEAD;
-            eldest.remove();
-        }
-    }
-
-    /** Empties the ball caches, so that every mining run starts cold. */
-    void clearBallCaches() {
-        ballCache.clear();
-        ballCacheSize = 0;
-        ballMaximaCache.clear();
+        return members.stream().mapToInt(Integer::intValue).sorted().toArray();
     }
 
     /** True when {@code vertex} is in {@code ball}, an ascending array from {@link #ballVertexArray}. */
@@ -145,23 +104,10 @@ final class GraphAccelerator {
      * </pre>
      *
      * Both entries stay {@code -Infinity} when the ball contains no qualifying edge.
-     * The miner always asks with {@code minLabel == label(center)}, so that case is memoised
-     * per centre (unlike the baseline).
      *
      * @param out caller-supplied scratch pair, so this method allocates nothing
      */
     void ballMaxima(int center, int mer, int minLabel, double[] out) {
-        double[] memo = minLabel != vertexLabels[center] ? null
-                : ballMaximaCache.computeIfAbsent(mer, key -> {
-                    double[] empty = new double[2 * vertexCount];
-                    Arrays.fill(empty, Double.NaN);
-                    return empty;
-                });
-        if (memo != null && !Double.isNaN(memo[2 * center])) {
-            out[0] = memo[2 * center];
-            out[1] = memo[2 * center + 1];
-            return;
-        }
         int[] ball = ballVertexArray(center, mer);
         double bestAll = Double.NEGATIVE_INFINITY;
         double bestAtLeast = Double.NEGATIVE_INFINITY;
@@ -180,14 +126,5 @@ final class GraphAccelerator {
         }
         out[0] = bestAll;
         out[1] = bestAtLeast;
-        if (memo != null) {
-            memo[2 * center] = bestAll;
-            memo[2 * center + 1] = bestAtLeast;
-        }
-    }
-
-    /** Cache key of one ball: (center, mer) packed into a long. */
-    private static long ballKey(int center, int mer) {
-        return ((long) center << 32) | (mer & 0xffffffffL);
     }
 }
