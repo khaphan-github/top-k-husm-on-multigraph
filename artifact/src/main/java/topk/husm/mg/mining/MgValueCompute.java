@@ -1,5 +1,10 @@
 package topk.husm.mg.mining;
 
+import topk.husm.mg.bound.BallMaxima;
+import topk.husm.mg.bound.CeuBound;
+import topk.husm.mg.bound.EuBound;
+import topk.husm.mg.bound.IvuBound;
+import topk.husm.mg.bound.MgBoundType;
 import topk.husm.mg.csp.CMNITable;
 import topk.husm.mg.csp.MgOccurrences;
 import topk.husm.mg.dfs.MgDFSCode;
@@ -8,7 +13,6 @@ import topk.husm.mg.dfs.VecLabel;
 import topk.husm.mg.graph.MultiGraph;
 import topk.husm.mg.log.MgProfile;
 
-import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -109,39 +113,20 @@ public final class MgValueCompute {
         // One traversal of each image ball yields both ESV maxima (maxAll, maxGe).
         int firstVertexLabel = vertexLabels[0];
         int ballCount = imageTable.images(0).size();
-        double[] maxAll = new double[ballCount];
-        double[] maxGe = new double[ballCount];
+        BallMaxima maxima = new BallMaxima(ballCount);
         double[] ballMaxima = new double[2]; // [all-label max, filtered max] of one ball
-        int maxAllCount = 0;
-        int maxGeCount = 0;
-        double ivuBound = 0;
         MgProfile.begin();
         for (int ballCenter : imageTable.images(0)) {
             g.accelerator.ballMaxima(ballCenter, mer, firstVertexLabel, ballMaxima);
-            if (ballMaxima[0] != Double.NEGATIVE_INFINITY) {
-                maxAll[maxAllCount++] = ballMaxima[0];
-                ivuBound += ballMaxima[0];
-            }
-            if (ballMaxima[1] != Double.NEGATIVE_INFINITY) maxGe[maxGeCount++] = ballMaxima[1];
+            maxima.add(ballMaxima[0], ballMaxima[1]);
         }
         MgProfile.end("eval/bounds");
 
-        double euBound = topKSum(maxAll, maxAllCount, support);
-        double ceuBound = topKSum(maxGe, maxGeCount, support);
+        // IVU first: EU/CEU may sort the buffers in place.
+        double ivuBound = IvuBound.INSTANCE.compute(maxima, support);
+        double euBound = EuBound.INSTANCE.compute(maxima, support);
+        double ceuBound = CeuBound.INSTANCE.compute(maxima, support);
 
         return new MgEval(support, multiplicity, utility, ivuBound, euBound, ceuBound, imageTable);
-    }
-
-    /** Sum of the {@code topCount} largest of {@code values[0..len)}; sorts the buffer in place. */
-    private static double topKSum(double[] values, int len, int topCount) {
-        if (topCount <= 0 || len <= 0) return 0;
-        double total = 0;
-        if (topCount >= len) {
-            for (int index = 0; index < len; index++) total += values[index];
-            return total;
-        }
-        Arrays.sort(values, 0, len);
-        for (int index = len - 1; index >= len - topCount; index--) total += values[index];
-        return total;
     }
 }

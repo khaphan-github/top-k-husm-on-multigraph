@@ -1,6 +1,6 @@
 package topk.husm.mg;
 
-import topk.husm.mg.mining.MgBoundType;
+import topk.husm.mg.bound.MgBoundType;
 import topk.husm.mg.mining.MgHUSM;
 
 /** Short {@link MgHUSM.Config} factories for tests; unspecified fields take test defaults. */

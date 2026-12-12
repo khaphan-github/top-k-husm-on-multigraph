@@ -3,7 +3,7 @@ package topk.husm.mg;
 import topk.husm.mg.graph.MgGraphLoader;
 import topk.husm.mg.graph.MultiGraph;
 import topk.husm.mg.graph.VertexLabelMode;
-import topk.husm.mg.mining.MgBoundType;
+import topk.husm.mg.bound.MgBoundType;
 import topk.husm.mg.mining.MgHUSM;
 import org.openjdk.jmh.annotations.Benchmark;
 import org.openjdk.jmh.annotations.BenchmarkMode;

@@ -1,5 +1,6 @@
 package topk.husm.mg.mining;
 
+import topk.husm.mg.bound.MgBoundType;
 import topk.husm.mg.csp.CMNITable;
 import topk.husm.mg.csp.MgOccurrences;
 import topk.husm.mg.dfs.MgDFSCode;

@@ -5,7 +5,7 @@ import topk.husm.mg.dfs.MgEdge;
 import topk.husm.mg.dfs.MgMinCode;
 import topk.husm.mg.dfs.VecLabel;
 import topk.husm.mg.graph.MultiGraph;
-import topk.husm.mg.mining.MgBoundType;
+import topk.husm.mg.bound.MgBoundType;
 import topk.husm.mg.mining.MgHUSM;
 import org.junit.jupiter.api.Test;
 

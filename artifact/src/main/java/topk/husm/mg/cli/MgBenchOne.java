@@ -5,7 +5,7 @@ import topk.husm.mg.graph.MultiGraph;
 import topk.husm.mg.graph.VertexLabelMode;
 import topk.husm.mg.log.MgLog;
 import topk.husm.mg.log.MgProfile;
-import topk.husm.mg.mining.MgBoundType;
+import topk.husm.mg.bound.MgBoundType;
 import topk.husm.mg.mining.MgHUSM;
 
 import java.lang.management.ManagementFactory;

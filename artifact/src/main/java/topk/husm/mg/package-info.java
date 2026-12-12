@@ -35,7 +35,9 @@
  *       per-image maxima, dataset loader.</li>
  *   <li>{@code dfs} - DFS code, minimum-code canonicalisation, edge/vector labels.</li>
  *   <li>{@code csp} - exact image sets (CMNI table) via GraMi-style cross-marking.</li>
- *   <li>{@code mining} - utility and bound computation, extension generation, the search.</li>
+ *   <li>{@code bound} - pruning bounds ({@code IvuBound}, {@code EuBound}, {@code CeuBound}) behind
+ *       {@code PruningBound}, plus the {@code MgBoundType} selector.</li>
+ *   <li>{@code mining} - utility computation, extension generation, the search.</li>
  *   <li>{@code cli} - option parsing, run pipeline, console/report output, benchmarks.</li>
  *   <li>{@code log} - dependency-free logger and per-step profiler.</li>
  * </ul>

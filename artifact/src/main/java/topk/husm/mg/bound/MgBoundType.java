@@ -1,4 +1,4 @@
-package topk.husm.mg.mining;
+package topk.husm.mg.bound;
 
 import java.util.Locale;
 
@@ -12,7 +12,7 @@ import java.util.Locale;
  *   CEU - same, over edges whose both endpoint labels are &gt;= label(v0)
  * </pre>
  *
- * <p>All three are computed on every evaluation (see {@link MgValueCompute}); the enum
+ * <p>All three are computed on every evaluation (see {@code MgValueCompute}); the enum
  * only chooses which one the miner compares with the threshold.
  */
 public enum MgBoundType {

@@ -11,7 +11,7 @@ import topk.husm.mg.graph.MgGraphLoader;
 import topk.husm.mg.graph.MultiGraph;
 import topk.husm.mg.graph.VertexLabelMode;
 import topk.husm.mg.mining.MgAlphabet;
-import topk.husm.mg.mining.MgBoundType;
+import topk.husm.mg.bound.MgBoundType;
 import topk.husm.mg.mining.MgExtensions;
 import topk.husm.mg.mining.MgHUSM;
 import org.junit.jupiter.api.Test;
