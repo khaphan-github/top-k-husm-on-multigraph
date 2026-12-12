@@ -37,6 +37,11 @@ src dst label1[,label2,...]
 | `EuAirTransportationConverter` | `comune-EUAir_Multiplex_Transport/.../EUAirTransportation_multiplex.edges` | `eu-air-transportation.txt` |
 | `ArxivNetscienceConverter` | `comune-arXiv-Netscience_Multiplex_Coauthorship/.../arxiv_netscience_multiplex.edges` | `arxiv-netscience.txt` |
 | `DrosophilaGeneticConverter` | `comune-Drosophila_Multiplex_Genetic/.../drosophila_genetic_multiplex.edges` | `drosophila-genetic.txt` |
+| `CsAarhusConverter` | `comune-CS-Aarhus_Multiplex_Social/.../CS-Aarhus_multiplex.edges` | `cs-aarhus.txt` |
+| `LondonTransportConverter` | `comune-London_Multiplex_Transport/.../london_transport_multiplex.edges` | `london-transport.txt` |
+| `PadgettFlorenceConverter` | `comune-Padgett-Florence-Families_Multiplex_Social/.../Padgett-Florentine-Families_multiplex.edges` | `padgett-florence.txt` |
+| `PierreAugerConverter` | `comune-PierreAuger_Multiplex_Coauthorship/.../pierreauger_multiplex.edges` | `pierre-auger.txt` |
+| `HumanMicrobiomeConverter` | `comune-HumanMicrobiome_Multiplex_Biological/.../HumanMicrobiome_multiplex.edges` | `human-microbiome.txt` |
 
 Kết quả lần chạy gần nhất (10 bucket thời gian, cap mặc định):
 
@@ -54,6 +59,11 @@ Kết quả lần chạy gần nhất (10 bucket thời gian, cap mặc định)
 | eu-air-transportation | 417 | 2.953 | 3.588 | 37 | 5 | 7.390 |
 | arxiv-netscience | 14.065 | 35.175 | 59.026 | 13 | 9 | 152.068 |
 | drosophila-genetic | 8.215 | 38.964 | 39.990 | 7 | 6 | 80.372 |
+| cs-aarhus | 61 | 353 | 620 | 5 | 5 | 1.530 |
+| london-transport | 369 | 430 | 441 | 3 | 2 | 882 |
+| padgett-florence | 15 | 27 | 35 | 2 | 2 | 70 |
+| pierre-auger | 514 | 6.482 | 7.153 | 16 | 6 | 15.142 |
+| human-microbiome | 305 | 2.026 | 4.433 | 18 | 14 | 119.718 |
 
 ## Cách chạy
 
@@ -142,7 +152,7 @@ java -cp artifact/target/top-k-husm-mg-0.1.0-SNAPSHOT.jar topk.husm.mg.cli.MgMin
 
 ## Mạng multiplex (CoMuNe Lab)
 
-Năm dataset cuối bảng là mạng multiplex tải từ CoMuNe Lab, dòng gốc
+Các dataset từ `lazega-law-firm` trở xuống trong bảng là mạng multiplex tải từ CoMuNe Lab, dòng gốc
 `layerID nodeID nodeID weight` (xử lý ở `MultiplexConverter`):
 
 - **layer = type của cạnh**, được đánh lại `0..L-1` (file gốc đánh từ 1);
@@ -156,3 +166,8 @@ Năm dataset cuối bảng là mạng multiplex tải từ CoMuNe Lab, dòng g�
 Tiêu chí chọn: (1) từ 3 type cạnh trở lên, (2) đa dạng lĩnh vực (xã hội, thần
 kinh, giao thông, đồng tác giả, gen), (3) quy mô chạy được (≤ 8.215 đỉnh ở bộ
 gen, ≤ 59.026 cạnh ở bộ đồng tác giả).
+
+`cs-aarhus`, `london-transport`, `padgett-florence`, `pierre-auger` và
+`human-microbiome` được thêm sau, để phủ hết các mạng tĩnh, vô hướng từ nguồn
+gốc trong `raw_data/`; tiêu chí (1) không áp dụng cho chúng (`padgett-florence`
+chỉ có 2 type).

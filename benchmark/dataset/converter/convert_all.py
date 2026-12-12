@@ -17,11 +17,16 @@ from arxiv_netscience_converter import ArxivNetscienceConverter
 from bn_fly_drosophila_converter import BnFlyDrosophilaConverter
 from celegans_connectome_converter import CelegansConnectomeConverter
 from college_msg_converter import CollegeMsgConverter
+from cs_aarhus_converter import CsAarhusConverter
 from dblp_mappedgraph_converter import DblpMappedgraphConverter
 from drosophila_genetic_converter import DrosophilaGeneticConverter
 from email_eu_core_temporal_converter import EmailEuCoreTemporalConverter
 from eu_air_transportation_converter import EuAirTransportationConverter
+from human_microbiome_converter import HumanMicrobiomeConverter
 from lazega_law_firm_converter import LazegaLawFirmConverter
+from london_transport_converter import LondonTransportConverter
+from padgett_florence_converter import PadgettFlorenceConverter
+from pierre_auger_converter import PierreAugerConverter
 from sx_askubuntu_converter import SxAskubuntuConverter
 from sx_mathoverflow_converter import SxMathoverflowConverter
 from sx_superuser_converter import SxSuperuserConverter
@@ -39,6 +44,11 @@ CONVERTERS: list[type[BaseConverter]] = [
     EuAirTransportationConverter,
     ArxivNetscienceConverter,
     DrosophilaGeneticConverter,
+    CsAarhusConverter,
+    LondonTransportConverter,
+    PadgettFlorenceConverter,
+    PierreAugerConverter,
+    HumanMicrobiomeConverter,
 ]
 
 
