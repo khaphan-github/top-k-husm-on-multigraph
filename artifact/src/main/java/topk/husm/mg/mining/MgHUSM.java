@@ -107,7 +107,7 @@ public final class MgHUSM {
         double utility = evaluation.utility();
         if (config.keepRows()) {
             result.rows.add(new Row(utility, dfsCode, evaluation.multiplicity(),
-                    evaluation.support(), evaluation.bound(config.boundType())));
+                    evaluation.support(), evaluation.bound()));
         }
         if (evaluation.support() > 0 && meetsMinUtil(utility)) {
             topK.offer(utility, dfsCode, !config.keepRows());
@@ -127,7 +127,8 @@ public final class MgHUSM {
     /** Evaluates one pattern, updates the counters and records it in the result. */
     private MgEval evaluateAndRecord(MgDFSCode code, CMNITable parentImages) {
         MgProfile.begin();
-        MgEval evaluation = MgValueCompute.evaluate(graph, code, config.mer(), parentImages);
+        MgEval evaluation = MgValueCompute.evaluate(graph, code, config.mer(),
+                config.boundType(), parentImages);
         MgProfile.end("expand/evaluate");
         result.stats.evaluated++;
         if (evaluation.support() == 0) result.stats.zeroSupport++;
@@ -138,7 +139,7 @@ public final class MgHUSM {
     /** True (and counted) when the pattern's bound is below the current threshold. */
     private boolean prunedByBound(Candidate candidate) {
         if (!config.prune()) return false;
-        double bound = candidate.evaluation().bound(config.boundType());
+        double bound = candidate.evaluation().bound();
         double threshold = topK.threshold();
         if (bound >= threshold - BOUND_EPS) return false;
         result.stats.pruned++;

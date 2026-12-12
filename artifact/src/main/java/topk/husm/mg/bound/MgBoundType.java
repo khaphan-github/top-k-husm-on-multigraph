@@ -12,13 +12,23 @@ import java.util.Locale;
  *   CEU - same, over edges whose both endpoint labels are &gt;= label(v0)
  * </pre>
  *
- * <p>All three are computed on every evaluation (see {@code MgValueCompute}); the enum
- * only chooses which one the miner compares with the threshold.
+ * <p>Only the selected bound is computed per evaluation (see {@code MgValueCompute}).
  */
 public enum MgBoundType {
-    IVU,
-    EU,
-    CEU;
+    IVU(IvuBound.INSTANCE),
+    EU(EuBound.INSTANCE),
+    CEU(CeuBound.INSTANCE);
+
+    private final PruningBound bound;
+
+    MgBoundType(PruningBound bound) {
+        this.bound = bound;
+    }
+
+    /** The implementation of this bound. */
+    public PruningBound bound() {
+        return bound;
+    }
 
     public static MgBoundType from(String value) {
         return switch (value.toLowerCase(Locale.ROOT)) {

@@ -1,9 +1,6 @@
 package topk.husm.mg.mining;
 
 import topk.husm.mg.bound.BallMaxima;
-import topk.husm.mg.bound.CeuBound;
-import topk.husm.mg.bound.EuBound;
-import topk.husm.mg.bound.IvuBound;
 import topk.husm.mg.bound.MgBoundType;
 import topk.husm.mg.csp.CMNITable;
 import topk.husm.mg.csp.MgOccurrences;
@@ -27,8 +24,7 @@ import java.util.List;
  *
  * <p>Each call builds a per-image segment (both ESV maxima from one ball traversal) and
  * folds it with the baseline {@code combine} formulas (IVU = plain sum, EU/CEU = top-CMNI
- * sum). All three bounds are computed for every pattern; {@link MgBoundType} only selects
- * which one the miner compares against the threshold. When the ball-maxima multiset has at
+ * sum). Only the bound selected by {@link MgBoundType} (the {@code --ieu-bound} option) is computed. When the ball-maxima multiset has at
  * most CMNI entries, EU == IVU and no sort runs.
  *
  * <p>In the multigraph model external utility lives on EDGE TYPES
@@ -50,40 +46,29 @@ public final class MgValueCompute {
      * @param support      CMNI support s(P)
      * @param multiplicity pattern edge multiplicity m(P)
      * @param utility      exact utility u(P)
-     * @param ivuBound     IVU pruning bound
-     * @param euBound      EU pruning bound
-     * @param ceuBound     CEU pruning bound
+     * @param bound        the pruning bound chosen by {@code --ieu-bound} (only that one is computed)
      * @param imageTable   exact image sets, or {@code null} when they are not retained
      */
-    public record MgEval(int support, int multiplicity, double utility,
-                         double ivuBound, double euBound, double ceuBound,
+    public record MgEval(int support, int multiplicity, double utility, double bound,
                          CMNITable imageTable) {
-        /** Selected pruning bound (baseline {@code Evaluation#bound}). */
-        public double bound(MgBoundType type) {
-            return switch (type) {
-                case IVU -> ivuBound;
-                case EU -> euBound;
-                case CEU -> ceuBound;
-            };
-        }
-
         /** Same evaluation without the image table (the miner drops it for leaf patterns). */
         public MgEval withoutImages() {
             return imageTable == null
                     ? this
-                    : new MgEval(support, multiplicity, utility, ivuBound, euBound, ceuBound, null);
+                    : new MgEval(support, multiplicity, utility, bound, null);
         }
     }
 
     /**
      * Full HUSM Algorithm 3 on one pattern: build the image table, take the per-image
-     * segment, fold it into u/IVU/EU/CEU.
+     * segment, fold it into u and the selected bound.
      *
+     * @param boundType    the only pruning bound to compute
      * @param parentImages optional image table of the code without its last edge; when
      *  present, child domains are seeded from it.
      */
     public static MgEval evaluate(MultiGraph g, MgDFSCode code, int mer,
-                                  CMNITable parentImages) {
+                                  MgBoundType boundType, CMNITable parentImages) {
         int[] vertexLabels = code.labels();
         List<MgEdge> patternEdges = code.patternEdges();
         int multiplicity = code.multiplicity();
@@ -94,7 +79,7 @@ public final class MgValueCompute {
         MgProfile.end("eval/occurrences");
         int support = imageTable.cmni();
         if (support == 0) {
-            return new MgEval(0, multiplicity, 0, 0, 0, 0, imageTable);
+            return new MgEval(0, multiplicity, 0, 0, imageTable);
         }
 
         // u(P) = CMNI(P) * mean external utility of one unit of pattern multiplicity.
@@ -122,11 +107,8 @@ public final class MgValueCompute {
         }
         MgProfile.end("eval/bounds");
 
-        // IVU first: EU/CEU may sort the buffers in place.
-        double ivuBound = IvuBound.INSTANCE.compute(maxima, support);
-        double euBound = EuBound.INSTANCE.compute(maxima, support);
-        double ceuBound = CeuBound.INSTANCE.compute(maxima, support);
+        double bound = boundType.bound().compute(maxima, support);
 
-        return new MgEval(support, multiplicity, utility, ivuBound, euBound, ceuBound, imageTable);
+        return new MgEval(support, multiplicity, utility, bound, imageTable);
     }
 }

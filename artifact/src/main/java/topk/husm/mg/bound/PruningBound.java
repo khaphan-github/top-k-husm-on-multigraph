@@ -6,9 +6,6 @@ package topk.husm.mg.bound;
  *
  * <p>Soundness chain (see {@code .note/latex/mghusm-algorithm.tex}):
  * {@code u <= CEU <= EU <= IVU}.
- *
- * <p>Bounds may sort the arrays inside {@link BallMaxima}, so evaluate them in the order
- * {@link IvuBound}, {@link EuBound}, {@link CeuBound} (IVU's plain sum is order-sensitive in floating point).
  */
 public interface PruningBound {
 
