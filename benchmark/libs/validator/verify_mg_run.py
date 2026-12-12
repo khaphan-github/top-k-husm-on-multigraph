@@ -11,7 +11,7 @@ It re-implements, without the Java miner:
 and then verifies every reported row plus completeness (all connected patterns
 that have at least one valid occurrence must be present).
 
-    python3 benchmark/validator/verify_mg_run.py \
+    python3 benchmark/libs/validator/verify_mg_run.py \
         --edges artifact/src/test/resources/small/eight.txt \
         --report artifact/output/mg-run-eight-*.txt \
         --nlabels 3 --seed 42 --mer 1

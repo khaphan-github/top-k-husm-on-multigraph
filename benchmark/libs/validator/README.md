@@ -30,7 +30,7 @@ validator only needs the top-K section).
 ## 2. Validate
 
 ```bash
-python3 benchmark/validator/validate_reports.py benchmark/results/reports \
+python3 benchmark/libs/validator/validate_reports.py benchmark/results/reports \
   --out benchmark/results/validation.txt
 ```
 

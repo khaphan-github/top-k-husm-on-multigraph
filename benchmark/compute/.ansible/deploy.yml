@@ -9,7 +9,7 @@
 # Every sync starts from an empty tree (benchmark_clean_deploy in
 # group_vars/all.yml), so no jar, runner or runs.csv from an older build survives.
 #
-# The jar is built on the control node (./benchmark/runner/build_artifact.sh)
+# The jar is built on the control node (./benchmark/cli/build_artifact.sh)
 # and started with BENCH_SKIP_BUILD=1, so the VPS needs no Maven toolchain.
 - name: Push build + data and run the benchmark
   hosts: vps
@@ -21,7 +21,7 @@
         path: "{{ benchmark_local_root }}/{{ item }}"
       loop:
         - artifact/target
-        - benchmark/runner/run_benchmark.sh
+        - benchmark/cli/run_benchmark.sh
         - benchmark/dataset/formated
       delegate_to: localhost
       register: payload
@@ -42,7 +42,7 @@
         that: local_jars.matched > 0
         fail_msg: >-
           no top-k-husm-mg-*.jar under artifact/target:
-          run ./benchmark/runner/build_artifact.sh first
+          run ./benchmark/cli/build_artifact.sh first
         quiet: true
       tags: [sync]
 
@@ -54,14 +54,14 @@
         path: "{{ benchmark_project_root }}/{{ item }}"
       loop:
         - .
-        - benchmark/runner/stop_benchmark.sh
+        - benchmark/cli/stop_benchmark.sh
       register: remote_state
       tags: [clean, sync]
 
     # Wiping under a live JVM would leave it running on deleted files, so the
     # previous campaign is stopped first (the script also cleans an unclean stop).
     - name: Stop a campaign left running by a previous deploy
-      ansible.builtin.command: ./benchmark/runner/stop_benchmark.sh
+      ansible.builtin.command: ./benchmark/cli/stop_benchmark.sh
       args:
         chdir: "{{ benchmark_project_root }}"
       register: stop_previous
@@ -87,7 +87,7 @@
         state: absent
       loop:
         - artifact
-        - benchmark/runner
+        - benchmark/cli
         - benchmark/dataset
       when:
         - benchmark_clean_deploy | bool
@@ -95,7 +95,7 @@
       tags: [clean, sync]
 
     # rsync only creates the last path element, so the skeleton must exist again
-    # before the push (artifact/target, benchmark/runner, ...).
+    # before the push (artifact/target, benchmark/cli, ...).
     - name: Recreate the directory skeleton
       ansible.builtin.file:
         path: "{{ item }}"
@@ -172,7 +172,7 @@
       tags: [sync]
 
     - name: Start the benchmark campaign
-      ansible.builtin.command: ./benchmark/runner/run_benchmark.sh
+      ansible.builtin.command: ./benchmark/cli/run_benchmark.sh
       args:
         chdir: "{{ benchmark_project_root }}"
       environment:

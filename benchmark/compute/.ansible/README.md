@@ -57,12 +57,12 @@ so it never lands in git. If you must automate it, put it in an
 ## 2. Deploy and run (`deploy.yml`)
 
 ```bash
-./benchmark/runner/build_artifact.sh     # build the jar on the control node
+./benchmark/cli/build_artifact.sh     # build the jar on the control node
 ansible-playbook deploy.yml -k           # wipe, sync, then start the campaign
 ansible-playbook deploy.yml --tags clean # wipe the VPS tree only
 ansible-playbook deploy.yml --tags sync  # wipe + sync only
 ansible-playbook deploy.yml --tags run   # start only
-ssh root@103.82.192.49 'cd ~/top-k-husm-mg && ./benchmark/runner/stop_benchmark.sh'
+ssh root@103.82.192.49 'cd ~/top-k-husm-mg && ./benchmark/cli/stop_benchmark.sh'
 ```
 
 Every sync is a **clean deploy**: the play stops any campaign still running, then
@@ -75,7 +75,7 @@ Switch it off in `group_vars/all.yml`:
 | Variable | Default | Effect |
 | --- | --- | --- |
 | `benchmark_clean_deploy` | `true` | wipe the VPS tree before every sync |
-| `benchmark_clean_keep_results` | `false` | with the above, keep `benchmark/results/` (and delete `artifact/`, `benchmark/runner/`, `benchmark/dataset/` only) so an interrupted campaign resumes |
+| `benchmark_clean_keep_results` | `false` | with the above, keep `benchmark/results/` (and delete `artifact/`, `benchmark/cli/`, `benchmark/dataset/` only) so an interrupted campaign resumes |
 
 To resume a long campaign, set both to
 `benchmark_clean_deploy: true` + `benchmark_clean_keep_results: true` (or
@@ -85,7 +85,7 @@ What is pushed (`benchmark_push` in `group_vars/all.yml`, relative to the repo
 root on both sides):
 
 - `artifact/target/` — the jar, with `--delete` so stale jars disappear;
-- `benchmark/runner/` — `run_benchmark.sh`, `config.py`, `benchmark.yaml`, ...;
+- `benchmark/cli/` — `run_benchmark.sh`, `config.py`, `benchmark.yaml`, ...;
 - `benchmark/dataset/formated/` — ~22 MB of datasets.
 
 How it works:
@@ -122,7 +122,7 @@ How it works:
 - `java -version` reports the major version in `benchmark_java_major`
   (default `17`, matching `artifact/pom.xml`);
 - `python3 -c "import yaml"` works, as required by
-  `benchmark/runner/config.py`;
+  `benchmark/libs/orchestrator/config.py`;
 - `jq`, `rsync`, `flock` and `setsid` are callable — `run_benchmark.sh` needs
   all four (`flock` for the shared log, `setsid` for the detached campaign).
 

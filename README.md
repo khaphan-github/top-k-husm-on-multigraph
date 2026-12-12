@@ -43,7 +43,7 @@ sequenceDiagram
     V-->>U: runs.csv and logs
     U->>P: ReportViewer with runs.csv
     P->>P: metrics, coverage, plot_all
-    P-->>U: figures and tables in benchmark/visualize/out
+    P-->>U: figures and tables in benchmark/libs/visualize/out
 ```
 
 ```bash
@@ -51,7 +51,7 @@ sequenceDiagram
 ansible-playbook benchmark/compute/.ansible/setup-env.yml -k
 
 # Run: build locally, then deploy and run the campaign on the VPS
-./benchmark/runner/build_artifact.sh
+./benchmark/cli/build_artifact.sh
 ansible-playbook benchmark/compute/.ansible/deploy.yml -k
 
 # Download the report locally for visualization
@@ -86,7 +86,7 @@ mvn -version
 cd artifact && mvn -q clean package && cd ..
 
 # Hoặc dùng script có sẵn (tự chọn JAVA_HOME)
-./benchmark/runner/build_artifact.sh
+./benchmark/cli/build_artifact.sh
 ```
 
 Jar ra ở `artifact/target/top-k-husm-mg-0.2.0-SNAPSHOT.jar`. Manifest trỏ tới
@@ -261,9 +261,9 @@ Khi cần chạy cả ma trận, resume, timeout, pin core và log tập trung t
 nó gọi đúng các lệnh `java` ở trên:
 
 ```bash
-# sửa benchmark/runner/benchmark.yaml: run.output_dir, parameters, core_ids, heap...
-./benchmark/runner/run_benchmark.sh        # build + chạy nền (setsid/nohup)
-./benchmark/runner/stop_benchmark.sh       # dừng, chạy lại để resume
+# sửa benchmark/cli/benchmark.yaml: run.output_root, lanes, parameters, heap...
+./benchmark/cli/run_benchmark.sh        # build + chạy nền (setsid/nohup)
+./benchmark/cli/stop_benchmark.sh       # dừng, chạy lại để resume
 tail -f benchmark/results/<output_dir>/logs/benchmark.log
 ```
 
@@ -273,17 +273,17 @@ Kết quả: `runs.csv` (1 dòng / cell), `config.yaml` (snapshot), `logs/benchm
 
 ```bash
 # (a) Kiểm tra 1 report text độc lập với miner (đối chiếu support/utility/bound)
-python3 benchmark/validator/verify_mg_run.py \
+python3 benchmark/libs/validator/verify_mg_run.py \
   --edges benchmark/dataset/formated/college-msg.txt \
   --report "artifact/output/mg-topk-college-msg-*.txt" \
   --nlabels 20 --seed 42 --mer 1
 
 # (b) Kiểm tra tính nhất quán Top-K và bound-independence giữa nhiều report
-python3 benchmark/validator/validate_reports.py benchmark/results/reports \
+python3 benchmark/libs/validator/validate_reports.py benchmark/results/reports \
   --out benchmark/results/validation.txt
 
 # visualize: mở notebook
-#   benchmark/visualize/report_viewer.ipynb  (đọc runs.csv -> bảng + hình)
-#   benchmark/visualize/graph_viewer.ipynb   (xem multigraph)
+#   benchmark/libs/visualize/report_viewer.ipynb  (đọc runs.csv -> bảng + hình)
+#   benchmark/libs/visualize/graph_viewer.ipynb   (xem multigraph)
 ```
 sudo swapoff -a

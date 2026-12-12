@@ -83,7 +83,7 @@ class ReportViewer:
     status_ok_only:
         Chỉ giữ dòng ``status == ok``.
     out_dir:
-        Nơi lưu PNG/PDF; mặc định ``<repo>/benchmark/visualize/out/report``.
+        Nơi lưu PNG/PDF; mặc định ``<repo>/benchmark/libs/visualize/out/report``.
     save:
         Bật/tắt export (mặc định bật, 300 dpi, PNG + PDF).
     config / **chart:
@@ -103,7 +103,7 @@ class ReportViewer:
         self.source = source
         self.root = find_repo_root(root or Path.cwd())
         self.out_dir = Path(out_dir) if out_dir is not None else (
-            self.root / "benchmark" / "visualize" / "out" / "report"
+            self.root / "benchmark" / "libs" / "visualize" / "out" / "report"
         )
         self.save = bool(save)
         self.dpi = int(dpi)

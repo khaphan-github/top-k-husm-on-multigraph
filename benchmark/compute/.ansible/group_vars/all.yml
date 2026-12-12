@@ -1,12 +1,12 @@
 ---
 # Everything the benchmark runner needs on the box
-# (see benchmark/compute/vps/README.MD and benchmark/runner/run_benchmark.sh).
+# (see benchmark/compute/vps/README.MD and benchmark/cli/run_benchmark.sh).
 benchmark_packages:
   - openjdk-17-jdk-headless # JDK 17: artifact/pom.xml sets maven.compiler.release=17
   - jq                      # run_benchmark.sh: CSV / mem-logger parsing
   - rsync                   # dataset, jar and results transfer
   - util-linux              # flock (log lock) + setsid (detached campaign)
-  - python3                 # benchmark/runner/config.py
+  - python3                 # benchmark/libs/orchestrator/config.py
   - python3-yaml            # PyYAML used by config.py
   - tmux                    # watch long campaigns without dropping the SSH session
 
@@ -21,7 +21,8 @@ benchmark_project_root: /root/top-k-husm-mg
 benchmark_dirs:
   - "{{ benchmark_project_root }}/artifact/target"
   - "{{ benchmark_project_root }}/benchmark/dataset/formated"
-  - "{{ benchmark_project_root }}/benchmark/runner"
+  - "{{ benchmark_project_root }}/benchmark/cli"
+  - "{{ benchmark_project_root }}/benchmark/libs"
   - "{{ benchmark_project_root }}/benchmark/results/logs"
 
 # ---------------------------------------------------------------- deploy.yml
@@ -43,8 +44,10 @@ benchmark_push:
   - src: artifact/target/
     dest: artifact/target/
     delete: true # drop jars left over from an older build
-  - src: benchmark/runner/
-    dest: benchmark/runner/
+  - src: benchmark/cli/
+    dest: benchmark/cli/
+  - src: benchmark/libs/
+    dest: benchmark/libs/
   - src: benchmark/dataset/formated/
     dest: benchmark/dataset/formated/
 

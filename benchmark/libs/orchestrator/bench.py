@@ -1,0 +1,252 @@
+#!/usr/bin/env python3
+"""Multigraph benchmark orchestrator (driven by run_benchmark.sh / stop_benchmark.sh).
+
+    bench.py start [--resume [RUN_ID]]   new run, or continue the unfinished cells of one
+    bench.py status [RUN_ID]             progress per lane
+    bench.py stop [RUN_ID]               stop the live run(s)
+
+Every start creates (or reuses, with --resume) a run directory under
+`run.output_root`, see store.py. Lanes run in parallel, cells of a lane in order.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import platform
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import benchmark.libs.orchestrator.config as config
+from benchmark.libs.orchestrator.store import TERMINAL, Run, now
+
+DEFAULT_CONFIG = "benchmark/cli/benchmark.yaml"
+# yaml key -> JVM flag, for the options that are not swept
+FLAGS = {"nlabels": "--nlabels", "label_mode": "--label-mode", "wdist": "--wdist",
+         "max_m": "--max-m", "max_v": "--max-v", "min_util": "--min-util",
+         "mem_logger_ms": "--mem-logger-ms", "log_level": "--log-level", "profile": "--profile"}
+
+
+def fmt(value) -> str:
+    return str(value).lower() if isinstance(value, bool) else str(value)
+
+
+class Worker:
+    """Runs the cells of one lane, one JVM at a time."""
+
+    def __init__(self, cfg: config.Config, lane: config.Lane, run: Run, stop, procs):
+        self.run_cfg, self.lane, self.run = cfg.run, lane, run
+        self.stop, self.procs = stop, procs
+        self.timed_out = [c for c in lane.cells if run.status(c.id) == "timeout"]
+
+    def command(self, cell: config.Cell) -> list[str]:
+        r, p = self.run_cfg, self.lane.params
+        opts = os.environ.get("BENCH_JAVA_OPTS",
+                              f"-Xms{self.lane.heap} -Xmx{self.lane.heap}" if self.lane.heap else "")
+        cmd = ["taskset", "-c", self.lane.cpus] if self.lane.cpus else []
+        cmd += ["java", *shlex.split(opts), "-cp", r["jar"], r.get("main", "topk.husm.mg.cli.MgBenchOne"),
+                cell.dataset, "--edges-file", cell.path, "--K", str(cell.K), "--mer", str(cell.mer),
+                "--ieu-bound", cell.bound, "--incremental-domains", fmt(cell.inc),
+                "--enable-top-k", fmt(cell.topk)]
+        for key, flag in FLAGS.items():
+            value = p.get(key, r.get(key))
+            if isinstance(value, list):   # a swept-looking list: the first value wins
+                value = value[0] if value else None
+            if value not in (None, "", "off") and not (key == "mem_logger_ms" and value == 0):
+                cmd += [flag, fmt(value)]
+        return cmd + ["--warmup", str(r.get("warmup", 3)), "--repeats", str(r.get("repeats", 5))]
+
+    def execute(self, cell: config.Cell, log) -> tuple[str, dict] | None:
+        """(status, result json) or None when interrupted by `stop`."""
+        r = self.run_cfg
+        runs = r.get("warmup", 3) + r.get("repeats", 5)
+        budget = r.get("timeout_sec", 1800) * runs   # timeout_sec is per mining run
+        cmd = self.command(cell)
+        log.write(f"{'=' * 80}\n[{now()}] {cell.id}\nCMD: {shlex.join(cmd)}\nTIMEOUT: {budget}s for {runs} runs\n")
+        log.flush()
+        started = time.time()
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=log, text=True, start_new_session=True)
+        self.procs.add(proc)
+        status = "ok"
+        try:
+            out, _ = proc.communicate(timeout=budget)
+        except subprocess.TimeoutExpired:
+            os.killpg(proc.pid, signal.SIGKILL)
+            out, _ = proc.communicate()
+            status = "timeout"
+        finally:
+            self.procs.discard(proc)
+        log.write(f"EXIT: {status} rc={proc.returncode} ({time.time() - started:.0f}s)\n\n")
+        log.flush()
+        if self.stop.is_set():
+            return None
+        if status == "ok":
+            try:
+                result = json.loads(out)
+            except ValueError:
+                result = None
+            if isinstance(result, dict) and "cpu_ms" in result and proc.returncode == 0:
+                return "ok", result
+            return "failed", {}
+        return status, {}
+
+    def blocker(self, cell: config.Cell):
+        """A timed-out cell of the same group that is no harder than `cell`."""
+        return next((t for t in self.timed_out
+                     if t.group == cell.group and t.K <= cell.K and t.mer <= cell.mer), None)
+
+    def __call__(self) -> None:
+        with (self.run.logs / f"{self.lane.name}.log").open("a") as log:
+            for cell in self.lane.cells:
+                if self.stop.is_set():
+                    return
+                if self.run.status(cell.id) in TERMINAL:
+                    continue
+                base = {"dataset": cell.dataset}
+                if (blocker := self.blocker(cell)):
+                    print(f"[{self.lane.name}] skipped {cell.id}: {blocker.id} timed out")
+                    self.run.write(cell.id, self.lane.name, "skipped", base)
+                    continue
+                print(f"[{self.lane.name}] {cell.id}", flush=True)
+                outcome = self.execute(cell, log)
+                if outcome is None:
+                    return
+                status, result = outcome
+                self.run.write(cell.id, self.lane.name, status, {**base, **result})
+                if status == "timeout":
+                    self.timed_out.append(cell)
+                if status != "ok":
+                    print(f"[{self.lane.name}] {status}: {cell.id}", flush=True)
+
+
+def serve(cfg: config.Config, run: Run) -> int:
+    """Foreground orchestrator: runs every lane to the end (or until stopped)."""
+    stop, procs = threading.Event(), set()
+
+    def on_signal(*_):
+        stop.set()
+        for proc in list(procs):
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, on_signal)
+
+    run.pidfile.write_text(str(os.getpid()))
+    total = sum(len(lane.cells) for lane in cfg.lanes)
+    todo = sum(run.status(c.id) not in TERMINAL for lane in cfg.lanes for c in lane.cells)
+    print(f"run {run.id}: {total} cells, {total - todo} finished, {todo} to run, "
+          f"lanes: {', '.join(f'{l.name}[cpus={l.cpus or 'all'}]' for l in cfg.lanes)}", flush=True)
+    try:
+        with ThreadPoolExecutor(len(cfg.lanes)) as pool:
+            for future in [pool.submit(Worker(cfg, lane, run, stop, procs)) for lane in cfg.lanes]:
+                future.result()
+    finally:
+        run.pidfile.unlink(missing_ok=True)
+        run.export_csv()
+    if stop.is_set():
+        print("stopped; finished cells are kept, resume with: run_benchmark.sh --resume", flush=True)
+        return 130
+    print("done: " + ", ".join(f"{n} {s}" for s, n in sorted(Counter(r["status"] for r in run.records()).items())))
+    return 0
+
+
+def record_start(config_path: str, run: Run) -> None:
+    """Snapshot the config and keep the provenance of the run in meta.json."""
+    shutil.copyfile(config_path, run.dir / "config.yaml")
+    meta_file = run.dir / "meta.json"
+    meta = json.loads(meta_file.read_text()) if meta_file.exists() else {
+        "run_id": run.id, "created_utc": now(), "host": f"{platform.platform()} / {os.cpu_count()} cpus",
+        "java": (subprocess.run(["java", "-version"], capture_output=True, text=True)
+                 .stderr.splitlines() or ["unknown"])[0],
+    }
+    meta.setdefault("starts_utc", []).append(now())
+    meta_file.write_text(json.dumps(meta, indent=2))
+
+
+def cmd_start(args) -> int:
+    cfg = config.load(Path(args.config))
+    root = Path(cfg.run.get("output_root", "benchmark/results"))
+    root.mkdir(parents=True, exist_ok=True)
+    resume = args.resume is not None or cfg.run.get("mode") == "resume"
+    run = Run.find(root, args.resume or cfg.run.get("run_id") or None) if resume else Run.create(root)
+    if run.pid():
+        raise SystemExit(f"error: run {run.id} is already running (pid {run.pid()})")
+
+    if args.foreground:
+        record_start(args.config, run)
+        return serve(cfg, run)
+    log = (run.logs / "orchestrator.log").open("a")
+    subprocess.Popen([sys.executable, "-m", __spec__.name, "--config", args.config, "start", "--foreground",
+                      "--resume", run.id], stdout=log, stderr=log, stdin=subprocess.DEVNULL,
+                     start_new_session=True)
+    print(f"run {run.id} started in background ({'resumed' if resume else 'new'})")
+    print(f"  dir : {run.dir}\n  logs: {run.logs}/<lane>.log\n  stop: ./benchmark/cli/stop_benchmark.sh")
+    return 0
+
+
+def output_root(args) -> Path:
+    return Path(config.load(Path(args.config)).run.get("output_root", "benchmark/results"))
+
+
+def cmd_status(args) -> int:
+    cfg = config.load(Path(args.config))
+    run = Run.find(output_root(args), args.run_id)
+    state = f"running (pid {run.pid()})" if run.pid() else "not running"
+    print(f"run {run.id}: {state}")
+    done = {r["cell"]: r["status"] for r in run.records()}
+    for lane in cfg.lanes:
+        counts = Counter(done.get(c.id, "pending") for c in lane.cells)
+        print(f"  {lane.name:<12} cpus={lane.cpus or 'all':<6} "
+              + " ".join(f"{s}={n}" for s, n in sorted(counts.items())))
+    return 0
+
+
+def cmd_stop(args) -> int:
+    root = output_root(args)
+    runs = [Run.find(root, args.run_id)] if args.run_id else Run.all(root)
+    live = [r for r in runs if r.pid()]
+    for run in live:
+        pid = run.pid()
+        print(f"stopping {run.id} (pid {pid})...")
+        os.kill(pid, signal.SIGTERM)
+        for _ in range(40):
+            if not run.pid():
+                break
+            time.sleep(0.5)
+        else:
+            os.kill(pid, signal.SIGKILL)
+    print("stopped; resume with: run_benchmark.sh --resume" if live else "not running (nothing to stop)")
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--config", default=os.environ.get("CONFIG", DEFAULT_CONFIG))
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("start")
+    p.add_argument("--resume", nargs="?", const="", metavar="RUN_ID",
+                   help="continue a run (default: the latest) instead of creating a new one")
+    p.add_argument("--foreground", action="store_true", help=argparse.SUPPRESS)
+    p.set_defaults(fn=cmd_start)
+    for name, fn in (("status", cmd_status), ("stop", cmd_stop)):
+        p = sub.add_parser(name)
+        p.add_argument("run_id", nargs="?")
+        p.set_defaults(fn=fn)
+    args = ap.parse_args()
+    return args.fn(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

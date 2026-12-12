@@ -75,7 +75,7 @@
         quiet: true
       tags: [verify]
 
-    - name: Check that PyYAML is importable (benchmark/runner/config.py)
+    - name: Check that PyYAML is importable (benchmark/libs/orchestrator/config.py)
       ansible.builtin.command: python3 -c "import sys, yaml; print('python', sys.version.split()[0], 'pyyaml', yaml.__version__)"
       register: pyyaml_check
       changed_when: false

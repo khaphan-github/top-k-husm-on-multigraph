@@ -36,8 +36,8 @@ def find_benchmark_dir(start: Path | str | None = None) -> Path:
 
 BENCHMARK_DIR = find_benchmark_dir()
 FORMATED_DIR = BENCHMARK_DIR / "dataset" / "formated"
-#: default location for rendered figures (<repo>/benchmark/visualize/out)
-FIG_DIR = BENCHMARK_DIR / "visualize" / "out"
+#: default location for rendered figures (<repo>/benchmark/libs/visualize/out)
+FIG_DIR = BENCHMARK_DIR / "libs" / "visualize" / "out"
 
 
 # --------------------------------------------------------------------- loading

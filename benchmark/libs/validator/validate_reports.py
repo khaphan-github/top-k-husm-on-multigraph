@@ -14,7 +14,7 @@ Two consistency checks over the same dataset/config:
 
 Usage (from the repository root):
 
-    python3 benchmark/validator/validate_reports.py benchmark/results \
+    python3 benchmark/libs/validator/validate_reports.py benchmark/results \
         --out benchmark/results/validation.txt
 
 The script reads every `*.txt` report in the given files/directories, groups

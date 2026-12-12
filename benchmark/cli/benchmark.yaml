@@ -1,20 +1,31 @@
-version: 1
+version: 2
 
 run:
   jar: artifact/target/top-k-husm-mg-0.4.0-SNAPSHOT.jar
   main: topk.husm.mg.cli.MgBenchOne
+  output_root: benchmark/results   # each start creates <output_root>/<run_id>/
+  mode: new                        # new = fresh run id | resume = continue unfinished cells
+  run_id: ""                       # with mode: resume, "" = latest run
   warmup: 1
   repeats: 3
-  timeout_sec: 300 # budget cho MỘT lần mining (cell = warmup+repeats lần)
-  jobs: 1          # số JVM chạy song song (= số core dùng)
-  heap: 4g         # -Xmx cho mỗi JVM
-  output_dir: benchmark/results/10_39
-  run_datasets: []                 # [] = chạy toàn bộ datasets bên dưới; hoặc liệt kê id cụ thể
-  core_ids: [0]          # core nào chạy các JVM; [] = tự động chọn
-  # off | error | warn | info | debug | trace ; "" = tắt
-  log_level: ""
-  # off | wall | full
-  profile: ""
+  timeout_sec: 300                 # budget for ONE mining run (a cell = warmup+repeats runs)
+  heap: 4g                         # default -Xmx per JVM, a lane can override it
+  log_level: ""                    # off | error | warn | info | debug | trace ; "" = off
+  profile: ""                      # off | wall | full
+
+# Lanes run in parallel, one JVM at a time per lane; each dataset in exactly one lane,
+# cpus (taskset list, "" = unpinned) must not overlap. `parameters` overrides the global ones.
+# Omit `lanes` to run every dataset sequentially in one unpinned lane.
+lanes:
+  - name: small
+    cpus: "0"
+    datasets: [sx-mathoverflow]
+  # - name: big
+  #   cpus: "1-2"
+  #   heap: 8g
+  #   datasets: [dblp-multigraph]
+  #   parameters: { mer: [1, 2] }
+
 parameters:
   K: [10, 25, 50, 75, 100]
   mer: [1]                 # pilot: mer=4 timeout ngay ở K=10 trên college-msg

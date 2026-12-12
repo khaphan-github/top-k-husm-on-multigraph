@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""Periodic job: rebuild runs.csv from the cells and redraw the plots of a run.
+
+    plot_job.py            latest run
+    plot_job.py RUN_ID     one run
+    plot_job.py --all      every run
+
+Plots go to <run>/plots/. A run is redrawn only when its runs.csv changed since
+the last drawing, and overlapping invocations (cron) are skipped.
+"""
+
+from __future__ import annotations
+
+import argparse
+import fcntl
+import hashlib
+import sys
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+
+import benchmark.libs.orchestrator.config as config  # noqa: E402
+from benchmark.libs.orchestrator.store import Run  # noqa: E402
+from benchmark.libs.visualize.utils.report import ReportViewer  # noqa: E402
+
+
+def draw(run: Run) -> str:
+    csv = run.export_csv()
+    digest = hashlib.sha1(csv.read_bytes()).hexdigest()
+    plots, stamp = run.dir / "plots", run.dir / "plots" / ".stamp"
+    if stamp.exists() and stamp.read_text() == digest:
+        return "unchanged"
+    plots.mkdir(exist_ok=True)
+    try:
+        ReportViewer(csv, out_dir=plots).plot_all(show=False, close=True)
+    except ValueError as err:   # no finished cell yet
+        return f"nothing to plot ({err})"
+    stamp.write_text(digest)
+    return "drawn"
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("run_id", nargs="?")
+    ap.add_argument("--all", action="store_true")
+    ap.add_argument("--config", default="benchmark/cli/benchmark.yaml")
+    args = ap.parse_args()
+
+    root = Path(config.load(Path(args.config)).run.get("output_root", "benchmark/results"))
+    root.mkdir(parents=True, exist_ok=True)
+    with (root / ".plot.lock").open("w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("previous plot job still running, skipped")
+            return 0
+        runs = Run.all(root) if args.all else [Run.find(root, args.run_id)]
+        for run in runs:
+            print(f"{run.id}: {draw(run)}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

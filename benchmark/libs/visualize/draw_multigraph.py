@@ -9,7 +9,7 @@ Every comma-separated label is one parallel edge of that type, so the drawing
 keeps each instance as a separate curved edge (unlike ``utils/graph_view.py``,
 which collapses parallel edges into a single weighted edge).
 
-    python3 benchmark/visualize/draw_multigraph.py \
+    python3 benchmark/libs/visualize/draw_multigraph.py \
         artifact/src/test/resources/small/eight.txt \
         --out artifact/output/eight.png
 """
