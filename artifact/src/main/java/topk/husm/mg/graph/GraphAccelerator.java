@@ -20,7 +20,7 @@ import java.util.Set;
  *
  * Not thread-safe: mining is single-threaded.
  */
-final class GraphAccelerator {
+public final class GraphAccelerator {
 
     private record NeighborKey(int label, int type, int neighborLabel) {
     }
@@ -67,13 +67,13 @@ final class GraphAccelerator {
      * Vertices labelled {@code label} with at least one {@code type} edge to a vertex
      * labelled {@code neighborLabel}, in ascending order (read-only).
      */
-    int[] verticesWithNeighbor(int label, int type, int neighborLabel) {
+    public int[] verticesWithNeighbor(int label, int type, int neighborLabel) {
         return verticesByNeighbor.getOrDefault(
                 new NeighborKey(label, type, neighborLabel), NO_VERTICES);
     }
 
     /** Ball vertices, ascending; computed by BFS on every call (not cached). */
-    int[] ballVertexArray(int center, int mer) {
+    public int[] ballVertexArray(int center, int mer) {
         Set<Integer> members = new HashSet<>();
         members.add(center);
         List<Integer> frontier = new ArrayList<>(List.of(center));
@@ -90,7 +90,7 @@ final class GraphAccelerator {
     }
 
     /** True when {@code vertex} is in {@code ball}, an ascending array from {@link #ballVertexArray}. */
-    static boolean ballContains(int[] ball, int vertex) {
+    public static boolean ballContains(int[] ball, int vertex) {
         return Arrays.binarySearch(ball, vertex) >= 0;
     }
 
@@ -107,7 +107,7 @@ final class GraphAccelerator {
      *
      * @param out caller-supplied scratch pair, so this method allocates nothing
      */
-    void ballMaxima(int center, int mer, int minLabel, double[] out) {
+    public void ballMaxima(int center, int mer, int minLabel, double[] out) {
         int[] ball = ballVertexArray(center, mer);
         double bestAll = Double.NEGATIVE_INFINITY;
         double bestAtLeast = Double.NEGATIVE_INFINITY;

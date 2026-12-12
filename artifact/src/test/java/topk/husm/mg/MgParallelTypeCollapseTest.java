@@ -3,6 +3,7 @@ package topk.husm.mg;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import topk.husm.mg.graph.MgGraphLoader;
+import topk.husm.mg.graph.VertexLabelMode;
 import topk.husm.mg.graph.MultiGraph;
 
 import java.nio.file.Files;
@@ -25,7 +26,7 @@ class MgParallelTypeCollapseTest {
     void sameTypeParallelEdgesCollapseToOneEdge() throws Exception {
         Path file = tmp.resolve("dup.txt");
         Files.writeString(file, "0 1 3,3\n");
-        MultiGraph graph = MgGraphLoader.build(file, 2, 42L, "gaussian");
+        MultiGraph graph = MgGraphLoader.build(file, 2, 42L, "gaussian", VertexLabelMode.DEGREE);
 
         List<String> seeds = graph.seedTypes().stream()
                 .map(Object::toString).sorted().collect(Collectors.toList());
@@ -38,7 +39,7 @@ class MgParallelTypeCollapseTest {
     void distinctTypesStayDistinctEdges() throws Exception {
         Path file = tmp.resolve("two.txt");
         Files.writeString(file, "0 1 3,5\n");
-        MultiGraph graph = MgGraphLoader.build(file, 2, 42L, "gaussian");
+        MultiGraph graph = MgGraphLoader.build(file, 2, 42L, "gaussian", VertexLabelMode.DEGREE);
         // {3}, {5}, {3,5}
         assertEquals(3, graph.seedTypes().size());
     }

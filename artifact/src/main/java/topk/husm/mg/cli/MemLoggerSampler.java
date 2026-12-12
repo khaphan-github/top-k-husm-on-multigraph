@@ -1,7 +1,6 @@
 package topk.husm.mg.cli;
 
 import topk.husm.mg.log.MemoryLogger;
-import topk.husm.mg.log.MgLog;
 
 /**
  * SPMF-style peak heap sampler backed by {@link MemoryLogger}.
@@ -50,10 +49,6 @@ final class MemLoggerSampler implements Runnable {
         memory.reset();
         memory.checkMemory();
         samples = 1;
-        if (MgLog.isTrace()) {
-            MgLog.trace("memory sampler start: interval=%dms used=%s",
-                    intervalMs, MemoryLogger.formatCurrentMemory());
-        }
         running = true;
         thread = new Thread(this, "mem-logger-sampler");
         thread.setDaemon(true);
@@ -74,10 +69,6 @@ final class MemLoggerSampler implements Runnable {
         memory.checkMemory();
         samples++;
         long peak = peakBytes();
-        if (MgLog.isDebug()) {
-            MgLog.debug("memory sampler: peak=%s samples=%d interval=%dms",
-                    MemoryLogger.formatBytes(peak), samples, intervalMs);
-        }
         return peak;
     }
 
@@ -92,12 +83,6 @@ final class MemLoggerSampler implements Runnable {
             if (!running) return;
             memory.checkMemory();
             samples++;
-            if (MgLog.isTrace()) {
-                MgLog.trace("memory sample #%d: used=%s peak=%s",
-                        samples, MemoryLogger.formatCurrentMemory(),
-                        MemoryLogger.formatMemory(memory.getMaxMemory(),
-                                MemoryLogger.MemoryUnit.MB));
-            }
         }
     }
 }

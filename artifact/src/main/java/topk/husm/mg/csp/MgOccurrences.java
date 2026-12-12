@@ -2,8 +2,8 @@ package topk.husm.mg.csp;
 
 import topk.husm.mg.dfs.MgEdge;
 import topk.husm.mg.dfs.VecLabel;
+import topk.husm.mg.graph.GraphAccelerator;
 import topk.husm.mg.graph.MultiGraph;
-import topk.husm.mg.log.MgLog;
 import topk.husm.mg.log.MgProfile;
 
 import java.util.ArrayList;
@@ -23,11 +23,6 @@ public final class MgOccurrences {
 
     /** One neighbour of a pattern vertex: the other endpoint plus the edge label to satisfy. */
     private record Neighbor(int vertex, VecLabel edgeLabel) {
-    }
-
-    public static CMNITable images(MultiGraph graph, int[] vertexLabels, List<MgEdge> patternEdges,
-                                   int mer) {
-        return images(graph, vertexLabels, patternEdges, mer, null);
     }
 
     /**
@@ -131,13 +126,6 @@ public final class MgOccurrences {
             }
         }
         MgProfile.end("occ/solve");
-        if (MgLog.isTrace()) {
-            MgLog.trace("images: vertices=%d edges=%d mer=%d incremental=%s domains=%s"
-                            + " -> images=%s steps=%d",
-                    vertexCount, patternEdges.size(), mer, parentImages != null,
-                    CMNITable.formatSizes(domains), CMNITable.formatSizes(confirmedImages),
-                    search.stepCount);
-        }
         MgProfile.end("occ");
         return new CMNITable(confirmedImages);
     }
@@ -165,7 +153,7 @@ public final class MgOccurrences {
         for (Neighbor neighbor : neighbors) {
             VecLabel edgeLabel = neighbor.edgeLabel();
             for (int index = 0; index < edgeLabel.componentCount(); index++) {
-                int[] posting = graph.verticesWithNeighbor(vertexLabels[patternVertex],
+                int[] posting = graph.accelerator.verticesWithNeighbor(vertexLabels[patternVertex],
                         edgeLabel.component(index).type(), vertexLabels[neighbor.vertex()]);
                 if (smallest == null || posting.length < smallest.length) smallest = posting;
             }
@@ -188,10 +176,8 @@ public final class MgOccurrences {
         private final VecLabel[] parentEdgeLabel;
         private final List<List<Neighbor>> otherEarlierNeighbors;
         private final int vertexCount;
-        private final boolean countSteps;
         /** mapping[patternVertex] = graph vertex, or -1 while unmapped. */
         private final int[] mapping;
-        private long stepCount;
         private int forcedPatternVertex;
         private int forcedGraphVertex;
         /** Ball of mapping[0], set when the search reaches pattern vertex 1. */
@@ -207,7 +193,6 @@ public final class MgOccurrences {
             this.parentEdgeLabel = parentEdgeLabel;
             this.otherEarlierNeighbors = otherEarlierNeighbors;
             this.vertexCount = vertexCount;
-            this.countSteps = MgLog.isTrace();
             this.mapping = new int[vertexCount];
         }
 
@@ -220,11 +205,10 @@ public final class MgOccurrences {
         }
 
         private boolean search(int patternVertex) {
-            if (countSteps) stepCount++;
             if (patternVertex == vertexCount) return true;
             if (patternVertex == 0) return searchFirstVertex();
             // Every later vertex must lie in the ball of mapping[0].
-            if (patternVertex == 1) ball = graph.ballVertexArray(mapping[0], mer);
+            if (patternVertex == 1) ball = graph.accelerator.ballVertexArray(mapping[0], mer);
             int parentVertex = mapping[dfsParent[patternVertex]];
             // neighbours of mapping[0] are always inside its ball (mer >= 1)
             boolean parentIsCenter = dfsParent[patternVertex] == 0 && mer >= 1;
@@ -242,7 +226,7 @@ public final class MgOccurrences {
                     continue;
                 }
                 if (!otherEarlierNeighborsCompatible(patternVertex, graphVertex)) continue;
-                if (!parentIsCenter && !MultiGraph.ballContains(ball, graphVertex)) continue;
+                if (!parentIsCenter && !GraphAccelerator.ballContains(ball, graphVertex)) continue;
                 mapping[patternVertex] = graphVertex;
                 if (search(patternVertex + 1)) return true;
                 mapping[patternVertex] = -1;
@@ -259,7 +243,7 @@ public final class MgOccurrences {
                 return false;
             }
             // mapping[0] may map to any in-ball vertex, in cached ball order.
-            for (int graphVertex : graph.ballVertexArray(forcedGraphVertex, mer)) {
+            for (int graphVertex : graph.accelerator.ballVertexArray(forcedGraphVertex, mer)) {
                 if (!domains.get(0).contains(graphVertex)) continue;
                 mapping[0] = graphVertex;
                 if (search(1)) return true;

@@ -24,7 +24,7 @@ public final class MultiGraph {
     private final Map<Integer, Double> externalUtilityByType = new HashMap<>();
     private final Map<Integer, List<Integer>> verticesByLabel = new TreeMap<>();
     /** Neighbour index, ball cache and ball-maxima memo (see {@link GraphAccelerator}). */
-    private final GraphAccelerator accelerator;
+    public final GraphAccelerator accelerator;
     private final Integer[] boxedVertices;
     /** One bundle per connected vertex pair. */
     private final List<EdgeBundle> bundles = new ArrayList<>();
@@ -148,34 +148,6 @@ public final class MultiGraph {
         return verticesByLabel.getOrDefault(label, List.of());
     }
 
-    /**
-     * Vertices labelled {@code label} with at least one {@code type} edge to a vertex
-     * labelled {@code neighborLabel}, in ascending order (read-only).
-     */
-    public int[] verticesWithNeighbor(int label, int type, int neighborLabel) {
-        return accelerator.verticesWithNeighbor(label, type, neighborLabel);
-    }
-
-    /** Ball vertices, ascending. */
-    public int[] ballVertexArray(int center, int mer) {
-        return accelerator.ballVertexArray(center, mer);
-    }
-
-    /** True when {@code vertex} is in {@code ball}, an array returned by {@link #ballVertexArray}. */
-    public static boolean ballContains(int[] ball, int vertex) {
-        return GraphAccelerator.ballContains(ball, vertex);
-    }
-
-    /**
-     * Both ESV maxima of one image (all edges in the ball, and edges with both endpoint
-     * labels &gt;= {@code minLabel}); see {@link GraphAccelerator#ballMaxima}.
-     *
-     * @param out caller-supplied scratch pair, so this method allocates nothing
-     */
-    public void ballMaxima(int center, int mer, int minLabel, double[] out) {
-        accelerator.ballMaxima(center, mer, minLabel, out);
-    }
-
     /** True iff every (type,multiplicity) component of {@code edgeLabel} holds between x,y. */
     public boolean edgeLabelSatisfied(int x, int y, VecLabel edgeLabel) {
         EdgeBundle bundle = bundle(x, y);
@@ -222,12 +194,6 @@ public final class MultiGraph {
     public double externalUtilityOf(int type) {
         Double utility = externalUtilityByType.get(type);
         return utility == null ? Double.NEGATIVE_INFINITY : utility;
-    }
-
-    /** Max external utility over the types present between x,y. */
-    public double maxExternalUtility(int x, int y) {
-        EdgeBundle bundle = bundle(x, y);
-        return bundle == null ? Double.NEGATIVE_INFINITY : bundle.maxExternalUtility();
     }
 
     /** Number of parallel edges of {@code type} between x,y (0 if none). */

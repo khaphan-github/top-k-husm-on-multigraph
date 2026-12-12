@@ -1,7 +1,5 @@
 package topk.husm.mg.graph;
 
-import topk.husm.mg.log.MgLog;
-
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -50,16 +48,8 @@ public final class MgGraphLoader {
                          Map<PairKey, Map<Integer, Integer>> edgeTypeCounts) {
     }
 
-    /** Degree-bucket labelling. */
-    public static Loaded load(Path edgesFile, int labelCount) throws IOException {
-        return load(edgesFile, labelCount, VertexLabelMode.DEGREE, 0L);
-    }
-
     public static Loaded load(Path edgesFile, int labelCount,
                               VertexLabelMode labelMode, long seed) throws IOException {
-        long startNanos = System.nanoTime();
-        MgLog.debug("load: file=%s nlabels=%d labelMode=%s seed=%d",
-                edgesFile, labelCount, labelMode, seed);
         List<String> rawLines = Files.readAllLines(edgesFile, StandardCharsets.UTF_8);
         List<String> edgeLines = new ArrayList<>(rawLines.size());
         for (String line : rawLines) if (!line.isBlank()) edgeLines.add(line.strip());
@@ -91,13 +81,10 @@ public final class MgGraphLoader {
         // undirected merge (low=min, high=max), drop self loops, then multi-degree over raw endpoints
         int[] multiDegree = new int[vertexCount];
         Map<Long, Map<Integer, Integer>> typesByPair = new HashMap<>();
-        long droppedSelfLoopCount = 0;
-        long parallelEdgeCount = 0;
         for (int row = 0; row < rowCount; row++) {
             int lowEndpoint = Math.min(rawEndpointU[row], rawEndpointV[row]);
             int highEndpoint = Math.max(rawEndpointU[row], rawEndpointV[row]);
             if (lowEndpoint == highEndpoint) {
-                droppedSelfLoopCount++;
                 continue;
             }
             Map<Integer, Integer> typeCounts = typesByPair.computeIfAbsent(
@@ -106,11 +93,8 @@ public final class MgGraphLoader {
                 typeCounts.merge(type, 1, Integer::sum);
                 multiDegree[lowEndpoint]++;
                 multiDegree[highEndpoint]++;
-                parallelEdgeCount++;
             }
         }
-        MgLog.debug("load: parsed lines=%d vertices=%d pairs=%d instances=%d selfLoopsDropped=%d",
-                rowCount, vertexCount, typesByPair.size(), parallelEdgeCount, droppedSelfLoopCount);
 
         int[] vertexLabels;
         if (labelMode == VertexLabelMode.RANDOM) {
@@ -137,30 +121,7 @@ public final class MgGraphLoader {
             int endpointY = (int) (entry.getKey() & 0xffffffffL);
             edgeTypeCounts.put(new PairKey(endpointX, endpointY), entry.getValue());
         }
-        logVertexLabelStats(vertexLabels);
-        MgLog.debug("load: done vertices=%d pairs=%d instances=%d elapsed=%.1fms",
-                vertexCount, edgeTypeCounts.size(), parallelEdgeCount, MgLog.sinceMs(startNanos));
         return new Loaded(vertexCount, vertexLabels, edgeTypeCounts);
-    }
-
-    /** Distribution summary so malformed/highly skewed label assignments are easy to spot. */
-    private static void logVertexLabelStats(int[] vertexLabels) {
-        if (!MgLog.isDebug() || vertexLabels.length == 0) return;
-        int maxLabel = 0;
-        for (int label : vertexLabels) maxLabel = Math.max(maxLabel, label);
-        int[] labelHistogram = new int[maxLabel + 1];
-        for (int label : vertexLabels) labelHistogram[label]++;
-        int distinctLabelCount = 0;
-        int smallestBucketSize = Integer.MAX_VALUE;
-        int largestBucketSize = 0;
-        for (int bucketSize : labelHistogram) {
-            if (bucketSize == 0) continue;
-            distinctLabelCount++;
-            smallestBucketSize = Math.min(smallestBucketSize, bucketSize);
-            largestBucketSize = Math.max(largestBucketSize, bucketSize);
-        }
-        MgLog.debug("vertex labels: distinct=%d minBucket=%d maxBucket=%d maxLabel=%d",
-                distinctLabelCount, smallestBucketSize, largestBucketSize, maxLabel);
     }
 
     /** Uniform random labels over {@code [0, labelCount)}, independent of structure. */
@@ -210,22 +171,10 @@ public final class MgGraphLoader {
         };
     }
 
-    /** Load structure + draw weights into a MultiGraph (gaussian + degree labels by default). */
-    public static MultiGraph build(Path edgesFile, int labelCount, long seed) throws IOException {
-        return build(edgesFile, labelCount, seed, "gaussian");
-    }
-
-    /** Same as above with an explicit weight scheme ("gaussian" or "lognormal"). */
-    public static MultiGraph build(Path edgesFile, int labelCount, long seed,
-                                   String weightDistribution) throws IOException {
-        return build(edgesFile, labelCount, seed, weightDistribution, VertexLabelMode.DEGREE);
-    }
-
     /** Same as above with an explicit vertex-label mode. */
     public static MultiGraph build(Path edgesFile, int labelCount, long seed,
                                    String weightDistribution,
                                    VertexLabelMode labelMode) throws IOException {
-        long startNanos = System.nanoTime();
         Loaded loaded = load(edgesFile, labelCount, labelMode, seed);
         Random random = new Random(seed);
         Map<MultiGraph.EdgeKey, double[]> edges = new HashMap<>();
@@ -254,34 +203,6 @@ public final class MgGraphLoader {
             }
         }
         MultiGraph graph = new MultiGraph(loaded.vertexLabels(), edges);
-        logGraphStats(graph, loaded, weightDistribution, startNanos);
         return graph;
-    }
-
-    private static void logGraphStats(MultiGraph graph, Loaded loaded, String weightDistribution,
-                                      long startNanos) {
-        if (!MgLog.isDebug()) return;
-        long parallelEdgeCount = 0;
-        int pairTypeCount = 0;
-        for (Map<Integer, Integer> countsByType : loaded.edgeTypeCounts().values()) {
-            pairTypeCount += countsByType.size();
-            for (int count : countsByType.values()) parallelEdgeCount += count;
-        }
-        double[] weights = graph.allWeightsFlat();
-        double minWeight = Double.POSITIVE_INFINITY;
-        double maxWeight = Double.NEGATIVE_INFINITY;
-        double weightSum = 0;
-        for (double weight : weights) {
-            minWeight = Math.min(minWeight, weight);
-            maxWeight = Math.max(maxWeight, weight);
-            weightSum += weight;
-        }
-        MgLog.debug("graph built: vertices=%d pairs=%d pairTypes=%d instances=%d"
-                        + " distinctLabels=%d distinctTypes=%d wdist=%s"
-                        + " weights[min=%.3f max=%.3f mean=%.3f] elapsed=%.1fms",
-                graph.vertexCount(), loaded.edgeTypeCounts().size(), pairTypeCount,
-                parallelEdgeCount, graph.distinctVertexLabels().size(),
-                graph.distinctTypes().size(), weightDistribution, minWeight, maxWeight,
-                weights.length == 0 ? 0 : weightSum / weights.length, MgLog.sinceMs(startNanos));
     }
 }

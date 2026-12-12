@@ -15,15 +15,6 @@ import java.util.Locale;
  * <p>Levels: {@code OFF < ERROR < WARN < INFO < DEBUG < TRACE}. The default level is read from
  * the {@code MG_LOG_LEVEL} environment variable ({@code off|error|warn|info|debug|trace}) and
  * is {@code OFF} when unset, so normal runs pay only one volatile read per log call.
- *
- * <p>Typical use inside hot loops:
- *
- * <pre>{@code
- * if (MgLog.isTrace()) MgLog.trace("expand code=%s theta=%.3f", code.key(), theta);
- * }</pre>
- *
- * Guarding expensive argument construction (like {@code code.key()}) with {@link #isTrace()}
- * keeps disabled logging allocation-free.
  */
 public final class MgLog {
 
@@ -112,14 +103,6 @@ public final class MgLog {
 
     public static boolean isEnabled(Level candidate) {
         return candidate != null && candidate.enabledUnder(level);
-    }
-
-    public static boolean isDebug() {
-        return Level.DEBUG.enabledUnder(level);
-    }
-
-    public static boolean isTrace() {
-        return Level.TRACE.enabledUnder(level);
     }
 
     /** Milliseconds since the JVM started loading this class (useful for phase timing diffs). */

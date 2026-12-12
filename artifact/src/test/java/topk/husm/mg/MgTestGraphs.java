@@ -139,7 +139,7 @@ public final class MgTestGraphs {
     /** BFS ball of radius {@code mer} around {@code center} (center included). */
     public static Set<Integer> ball(MultiGraph graph, int center, int mer) {
         Set<Integer> members = new HashSet<>();
-        for (int vertex : graph.ballVertexArray(center, mer)) members.add(vertex);
+        for (int vertex : graph.accelerator.ballVertexArray(center, mer)) members.add(vertex);
         return members;
     }
 }

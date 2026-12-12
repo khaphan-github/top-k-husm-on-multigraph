@@ -17,7 +17,6 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.PriorityQueue;
 
 /**
  * Static Top-K HUSM on an undirected multigraph (external-edge-utility model).
@@ -28,13 +27,6 @@ public final class MgHUSM {
 
     /** Slack for double rounding in bound-vs-theta comparisons. */
     private static final double BOUND_EPS = 1e-9;
-
-    /** Emit a DEBUG progress line every this many evaluated patterns (verbose runs only). */
-    private static final long PROGRESS_EVERY = 100_000L;
-
-    /** {@code result.top} is compacted once it exceeds {@code 4*k + 64} entries. */
-    private static final int TOP_COMPACT_FACTOR = 4;
-    private static final int TOP_COMPACT_SLACK = 64;
 
     /** @param k Top-K size (unused when {@code enableTopK} is false); @param mer maximum edge
      *  radius of an occurrence; @param keepRows log all evaluated patterns (tests);
@@ -52,10 +44,6 @@ public final class MgHUSM {
     /** One evaluated pattern. {@code bound} is the selected IEU(P). */
     public record Row(double utility, MgDFSCode dfsCode, int multiplicity, int support,
                       double bound) {
-    }
-
-    /** One retained Top-K entry. */
-    public record TopEntry(double utility, MgDFSCode dfsCode) {
     }
 
     /** Search counters; the first four are the original benchmark numbers, the rest are
@@ -83,7 +71,7 @@ public final class MgHUSM {
 
     public static final class Result {
         public final List<Row> rows = new ArrayList<>();
-        public final List<TopEntry> top = new ArrayList<>();
+        public final List<MgTopK.Entry> top = new ArrayList<>();
         public final Stats stats = new Stats();
     }
 
@@ -94,27 +82,18 @@ public final class MgHUSM {
     private final MultiGraph graph;
     private final Config config;
     private final MgAlphabet alphabet;
-    /** Min-heap of the K largest utilities seen so far. */
-    private final PriorityQueue<Double> topKHeap = new PriorityQueue<>();
     private final Result result = new Result();
-    private long nextProgressAt = PROGRESS_EVERY;
+    private final MgTopK topK;
 
     private MgHUSM(MultiGraph graph, Config config) {
         this.graph = graph;
         this.config = config;
         this.alphabet = new MgAlphabet(graph.seedTypes());
+        this.topK = new MgTopK(config.k(), config.enableTopK(), config.minUtil(), result.top);
     }
 
     public static Result mine(MultiGraph graph, Config config) {
         return new MgHUSM(graph, config).run();
-    }
-
-    /** Current threshold: max of the Top-K threshold and {@code minUtil}; 0 when neither is set. */
-    private double currentThreshold() {
-        double minUtilFloor = config.minUtil();
-        return config.enableTopK() && topKHeap.size() >= config.k()
-                ? Math.max(minUtilFloor, topKHeap.peek())
-                : minUtilFloor;
     }
 
     /** True when a pattern utility reaches the configured minimum. */
@@ -130,24 +109,8 @@ public final class MgHUSM {
                     evaluation.support(), evaluation.bound(config.boundType())));
         }
         if (evaluation.support() > 0 && meetsMinUtil(utility)) {
-            if (config.enableTopK()) {
-                topKHeap.add(utility);
-                if (topKHeap.size() > config.k()) topKHeap.poll();
-            }
-            if (!config.keepRows() && utility > 0 && utility >= currentThreshold()) {
-                result.top.add(new TopEntry(utility, dfsCode));
-                if (result.top.size() > TOP_COMPACT_FACTOR * config.k() + TOP_COMPACT_SLACK) {
-                    dropEntriesBelowThreshold();
-                }
-            }
+            topK.offer(utility, dfsCode, !config.keepRows());
         }
-    }
-
-    /** Drops retained entries the Top-K threshold has since overtaken (no-op without Top-K). */
-    private void dropEntriesBelowThreshold() {
-        if (!config.enableTopK()) return;
-        double threshold = currentThreshold();
-        result.top.removeIf(entry -> entry.utility() < threshold);
     }
 
     /** True (and counted) when the code exceeds the maxM / maxV caps. */
@@ -157,10 +120,6 @@ public final class MgHUSM {
             return false;
         }
         result.stats.rejectedCap++;
-        if (MgLog.isTrace()) {
-            MgLog.trace("  skip (cap): %s m=%d v=%d", code.key(), code.multiplicity(),
-                    code.nVertices());
-        }
         return true;
     }
 
@@ -172,12 +131,6 @@ public final class MgHUSM {
         result.stats.evaluated++;
         if (evaluation.support() == 0) result.stats.zeroSupport++;
         recordPattern(code, evaluation);
-        if (MgLog.isTrace()) {
-            MgLog.trace("  eval %s m=%d s=%d u=%.4f %s=%.4f theta=%.4f", code.key(),
-                    evaluation.multiplicity(), evaluation.support(), evaluation.utility(),
-                    config.boundType(), evaluation.bound(config.boundType()),
-                    currentThreshold());
-        }
         return evaluation;
     }
 
@@ -185,13 +138,9 @@ public final class MgHUSM {
     private boolean prunedByBound(Candidate candidate) {
         if (!config.prune()) return false;
         double bound = candidate.evaluation().bound(config.boundType());
-        double threshold = currentThreshold();
+        double threshold = topK.threshold();
         if (bound >= threshold - BOUND_EPS) return false;
         result.stats.pruned++;
-        if (MgLog.isTrace()) {
-            MgLog.trace("  prune %s: %s=%.4f < theta=%.4f", candidate.dfsCode().key(),
-                    config.boundType(), bound, threshold);
-        }
         return true;
     }
 
@@ -199,14 +148,8 @@ public final class MgHUSM {
         MgProfile.begin();
         result.stats.expanded++;
         result.stats.maxDepth = Math.max(result.stats.maxDepth, dfsCode.size());
-        if (MgLog.isTrace()) {
-            MgLog.trace("expand depth=%d code=%s m=%d s=%d u=%.4f theta=%.4f", dfsCode.size(),
-                    dfsCode.key(), evaluation.multiplicity(), evaluation.support(),
-                    evaluation.utility(), currentThreshold());
-        }
         if (evaluation.multiplicity() < config.maxMultiplicity()) {
             List<Candidate> children = generateChildren(dfsCode, inheritedImages);
-            maybeProgress();
             // HUSM Algorithm 2 (line 10): visit extensions in generation order.
             for (Candidate child : children) {
                 if (prunedByBound(child)) continue;
@@ -242,11 +185,6 @@ public final class MgHUSM {
             children.add(new Candidate(childCode,
                     keepImages ? childEvaluation : childEvaluation.withoutImages()));
         }
-        if (MgLog.isDebug()) {
-            MgLog.debug("expanded depth=%d code=%s: extensions=%d kept=%d theta=%.4f heap=%d",
-                    dfsCode.size(), dfsCode.key(), extensions.size(), children.size(),
-                    currentThreshold(), topKHeap.size());
-        }
         return children;
     }
 
@@ -264,22 +202,6 @@ public final class MgHUSM {
             }
         }
         return roots;
-    }
-
-    /** Periodic progress line so long runs can be watched without TRACE volume. */
-    private void maybeProgress() {
-        if (!MgLog.isDebug()) return;
-        long evaluatedCount = result.stats.evaluated;
-        if (evaluatedCount < nextProgressAt) return;
-        nextProgressAt = evaluatedCount + PROGRESS_EVERY;
-        MemoryLogger memory = MemoryLogger.getInstance();
-        memory.checkMemory();
-        MgLog.debug("progress evaluated=%d expanded=%d pruned=%d candidates=%d theta=%.4f"
-                        + " heap=%d elapsed=%.1fms peakMem=%s",
-                evaluatedCount, result.stats.expanded, result.stats.pruned,
-                result.stats.candidates, currentThreshold(), topKHeap.size(),
-                MgLog.elapsedMs(),
-                MemoryLogger.formatMemory(memory.getMaxMemory(), MemoryLogger.MemoryUnit.MB));
     }
 
     private Result run() {
@@ -300,7 +222,6 @@ public final class MgHUSM {
         List<Candidate> roots = generateRoots();
         MgProfile.end("mine/roots");
         result.stats.roots = roots.size();
-        maybeProgress();
         // HUSM Algorithm 1 (line 3): iterate 1-edges in seed-type order.
         for (Candidate root : roots) {
             if (prunedByBound(root)) continue;
@@ -309,13 +230,13 @@ public final class MgHUSM {
                     || root.evaluation().multiplicity() >= config.maxMultiplicity()
                     ? null
                     : MgOccurrences.images(graph, root.dfsCode().labels(),
-                            root.dfsCode().patternEdges(), config.mer());
+                            root.dfsCode().patternEdges(), config.mer(), null);
             MgProfile.end("mine/rootImages");
             expand(root.dfsCode(), root.evaluation(), rootImages);
         }
         MgProfile.end("mine");
-        result.stats.finalThreshold = currentThreshold();
-        if (!config.keepRows()) dropEntriesBelowThreshold();
+        result.stats.finalThreshold = topK.threshold();
+        if (!config.keepRows()) topK.dropBelowThreshold();
         result.stats.elapsedNanos = System.nanoTime() - startNanos;
         logSummary();
         MgProfile.logReport("profile (per step: calls / wall_ms / cpu_ms); mode="
@@ -332,7 +253,7 @@ public final class MgHUSM {
                 result.stats.evaluated, result.stats.expanded, result.stats.pruned,
                 result.stats.candidates, result.stats.rejectedNonMin, result.stats.rejectedCap,
                 result.stats.zeroSupport, result.stats.roots, result.stats.maxDepth,
-                result.stats.finalThreshold, topKHeap.size(), result.rows.size(),
+                result.stats.finalThreshold, topK.heapSize(), result.rows.size(),
                 MemoryLogger.formatMemory(memory.getMaxMemory(), MemoryLogger.MemoryUnit.MB),
                 result.stats.elapsedNanos / 1e6);
     }
@@ -342,7 +263,7 @@ public final class MgHUSM {
         double threshold = mined.stats.finalThreshold;
         Map<String, Double> patterns = new LinkedHashMap<>();
         if (!mined.top.isEmpty()) {
-            for (TopEntry entry : mined.top) {
+            for (MgTopK.Entry entry : mined.top) {
                 if (entry.utility() >= threshold && entry.utility() > 0) {
                     patterns.put(entry.dfsCode().key(), entry.utility());
                 }

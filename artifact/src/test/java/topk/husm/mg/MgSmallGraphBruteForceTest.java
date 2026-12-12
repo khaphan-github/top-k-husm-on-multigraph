@@ -81,7 +81,7 @@ class MgSmallGraphBruteForceTest {
     @Test
     void fileDataset_matchesBruteForceWithinCaps() throws IOException {
         Path file = Path.of("src/test/resources/small/eight.txt");
-        MultiGraph g = MgGraphLoader.build(file, 3, 42, "gaussian");
+        MultiGraph g = MgGraphLoader.build(file, 3, 42, "gaussian", VertexLabelMode.DEGREE);
         assertGraphMatchesOracle("file:eight-seed42", g, 1, 3, 3);
     }
 
@@ -155,7 +155,7 @@ class MgSmallGraphBruteForceTest {
                                                 int mer, int maxM, int maxV,
                                                 MgAlphabet alpha, Set<String> seen) {
         if (!seen.add(code.key())) return 0;
-        CMNITable scratch = MgOccurrences.images(g, code.labels(), code.patternEdges(), mer);
+        CMNITable scratch = MgOccurrences.images(g, code.labels(), code.patternEdges(), mer, null);
         if (scratch.cmni() == 0) return 0;
         int checked = 1;
         for (MgEdgeTuple e : MgExtensions.rightmost(code, alpha)) {
@@ -164,7 +164,7 @@ class MgSmallGraphBruteForceTest {
                     || child.nVertices() > maxV) {
                 continue;
             }
-            CMNITable fresh = MgOccurrences.images(g, child.labels(), child.patternEdges(), mer);
+            CMNITable fresh = MgOccurrences.images(g, child.labels(), child.patternEdges(), mer, null);
             CMNITable inc = MgOccurrences.images(g, child.labels(), child.patternEdges(), mer, scratch);
             assertEquals(fresh.cmni(), inc.cmni(), "support differs for " + child);
             for (int v = 0; v < fresh.nColumns(); v++) {
@@ -225,7 +225,7 @@ class MgSmallGraphBruteForceTest {
         }
         try {
             MultiGraph eight = MgGraphLoader.build(
-                    Path.of("src/test/resources/small/eight.txt"), 3, 42, "gaussian");
+                    Path.of("src/test/resources/small/eight.txt"), 3, 42, "gaussian", VertexLabelMode.DEGREE);
             checked += assertTopGraphMatchesOracle(new NamedGraph("file:eight-seed42", eight), 3, 3);
             treeEdges += countTopTreeEdges(new NamedGraph("file:eight-seed42", eight), 3, 3);
         } catch (IOException e) {

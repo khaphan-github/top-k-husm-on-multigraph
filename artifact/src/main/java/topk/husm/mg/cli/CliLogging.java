@@ -74,11 +74,6 @@ final class CliLogging {
             }
         }
 
-        if (MgLog.isDebug()) {
-            MgLog.debug("logging configured level=%s target=%s env=%s",
-                    MgLog.level(), logFile == null ? "stderr" : logFile,
-                    System.getenv("MG_LOG_LEVEL"));
-        }
     }
 
     private static boolean isFalse(String value) {

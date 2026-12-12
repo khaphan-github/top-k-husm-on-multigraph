@@ -140,13 +140,4 @@ public class MemoryLogger {
             return String.format(Locale.ROOT, "%.2f %s", value, unitStr);
         }
     }
-
-    /**
-     * Format current memory usage as human-readable string.
-     *
-     * @return Formatted string with automatic unit
-     */
-    public static String formatCurrentMemory() {
-        return formatBytes(getCurrentMemoryBytes());
-    }
 }

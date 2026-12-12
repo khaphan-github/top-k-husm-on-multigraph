@@ -30,19 +30,4 @@ public final class CMNITable {
         for (Set<Integer> column : columns) smallestColumn = Math.min(smallestColumn, column.size());
         return smallestColumn == Integer.MAX_VALUE ? 0 : smallestColumn;
     }
-
-    /** Compact per-column sizes, e.g. {@code [4,2,2]}, for verbose diagnostics. */
-    public String columnSizes() {
-        return formatSizes(columns);
-    }
-
-    static String formatSizes(List<Set<Integer>> columns) {
-        StringBuilder text = new StringBuilder(2 + columns.size() * 4);
-        text.append('[');
-        for (int column = 0; column < columns.size(); column++) {
-            if (column > 0) text.append(',');
-            text.append(columns.get(column).size());
-        }
-        return text.append(']').toString();
-    }
 }
