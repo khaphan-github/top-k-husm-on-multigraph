@@ -49,7 +49,7 @@ def send_report(run: Run, plots: Path) -> str:
         counts = Counter(r["status"] for r in run.records())
         bot.send_message(chat_id, f"Benchmark {run.id}\n"
                          + ", ".join(f"{s}={n}" for s, n in sorted(counts.items())), timeout=30)
-        for png in sorted(plots.glob("*.png")):
+        for png in sorted(plots.rglob("*.png")):
             with png.open("rb") as fh:   # as a document: photos get downscaled
                 bot.send_document(chat_id, fh, caption=png.stem, timeout=60)
         sent.write_text(digest)

@@ -28,10 +28,14 @@ lanes:
     cpus: "2"
     heap: 2g
     datasets: [celegans-connectome]
+    parameters:
+      K: [10, 50, 100, 250, 500]            # eu: K=40 đã timeout ở mer=3 (lognormal)
   - name: arxiv
     cpus: "3"
     heap: 2g
     datasets: [arxiv-netscience]
+    parameters:
+      K: [10, 50, 100, 250, 500]           # ivu, eu ở mer>=3 timeout cả khi K=10
 
 parameters:
   K: [100, 250, 500, 270, 1000]

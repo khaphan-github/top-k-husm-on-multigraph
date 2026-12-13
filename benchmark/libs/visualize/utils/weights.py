@@ -29,7 +29,8 @@ def edge_weights(pair_types: dict, wdist: str, seed: int = SEED) -> np.ndarray:
 
 def plot_weights(datasets: Mapping[str, str], wdists: Sequence[str], out: Path,
                  theme: str | None = None, dpi: int = 300) -> Path:
-    """Grid ``wdist x dataset``, saved as ``out``.png and .pdf."""
+    """Grid ``wdist x dataset``, saved as ``png/<name>.png`` and ``pdf/<name>.pdf``
+    next to ``out``."""
     style = apply_theme(theme)
     color = next(iter(style.colors.values()))
     pairs = {ds: load_graph(Path(path), 1, SEED, "gaussian").pair_types
@@ -39,21 +40,26 @@ def plot_weights(datasets: Mapping[str, str], wdists: Sequence[str], out: Path,
     for row, wdist in enumerate(wdists):
         for col, (ds, pair_types) in enumerate(pairs.items()):
             ax, w = axes[row][col], edge_weights(pair_types, wdist)
-            if wdist == "lognormal":   # long tail: log-spaced bins on a log axis
-                ax.hist(w, bins=np.geomspace(w.min(), w.max(), 50), color=color)
-                ax.set_xscale("log")
+            note = ""
+            if wdist == "lognormal":   # linear axis shows the skew; cut the long tail at p99
+                top = np.percentile(w, 99)
+                ax.hist(w, bins=50, range=(0, top), color=color)
+                ax.set_xlim(0, top)
+                note = f"\nshown ≤ p99={top:.0f}"
             else:
                 ax.hist(w, bins=50, color=color)
             ax.axvline(np.median(w), color=style.ink, linestyle="--", linewidth=0.8)
             ax.set_title(f"{ds} — {wdist}", fontweight="bold")
             ax.set_xlabel("Edge weight")
             ax.set_ylabel("Edges")
-            ax.text(0.97, 0.95, f"n={w.size:,}\nmedian={np.median(w):.2f}\nmax={w.max():.2f}",
+            ax.text(0.97, 0.95, f"n={w.size:,}\nmedian={np.median(w):.2f}\nmax={w.max():.2f}{note}",
                     transform=ax.transAxes, ha="right", va="top",
                     fontsize=mpl.rcParams["font.size"] - 1)
     fig.tight_layout()
     out.parent.mkdir(parents=True, exist_ok=True)
-    for suffix in (".png", ".pdf"):
-        fig.savefig(out.with_suffix(suffix), dpi=dpi)
+    targets = [out.parent / ext / f"{out.name}.{ext}" for ext in ("png", "pdf")]
+    for target in targets:
+        target.parent.mkdir(exist_ok=True)
+        fig.savefig(target, dpi=dpi)
     plt.close(fig)
-    return out.with_suffix(".png")
+    return targets[0]

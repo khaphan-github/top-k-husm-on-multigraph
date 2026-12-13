@@ -412,8 +412,9 @@ def plot_facet_bars(df: pd.DataFrame, metric: str, ylabel: str | None = None, *,
         save = Path(save)
         save.parent.mkdir(parents=True, exist_ok=True)
         targets = ([save] if save.suffix.lower() in {".png", ".pdf", ".svg"}
-                   else [save.with_suffix(".png"), save.with_suffix(".pdf")])
+                   else [save.parent / ext / f"{save.name}.{ext}" for ext in ("png", "pdf")])
         for target in targets:
+            target.parent.mkdir(exist_ok=True)
             fig.savefig(target, dpi=dpi)
 
     return fig, axes, stats
@@ -652,8 +653,9 @@ def plot_dataset_grid(df: pd.DataFrame, metric: str, ylabel: str | None = None, 
         save = Path(save)
         save.parent.mkdir(parents=True, exist_ok=True)
         targets = ([save] if save.suffix.lower() in {".png", ".pdf", ".svg"}
-                   else [save.with_suffix(".png"), save.with_suffix(".pdf")])
+                   else [save.parent / ext / f"{save.name}.{ext}" for ext in ("png", "pdf")])
         for target in targets:
+            target.parent.mkdir(exist_ok=True)
             fig.savefig(target, dpi=dpi)
 
     return fig, axes, stats

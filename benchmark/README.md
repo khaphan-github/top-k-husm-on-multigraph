@@ -23,7 +23,7 @@ Kết quả: `benchmark/results/<run_id>/`
 | File | Nội dung |
 |---|---|
 | `runs.csv` | bảng kết quả mọi cell |
-| `plots/` | biểu đồ (tự vẽ mỗi `plot_every_min` phút và khi kết thúc) |
+| `plots/png/`, `plots/pdf/` | biểu đồ (tự vẽ mỗi `plot_every_min` phút và khi kết thúc) |
 | `logs/<lane>.log` | log từng lane (`plots.log`: log vẽ) |
 | `cells/` | một JSON mỗi cell (nguồn để resume) |
 | `config.yaml`, `meta.json` | config và thông tin máy/git của run |
