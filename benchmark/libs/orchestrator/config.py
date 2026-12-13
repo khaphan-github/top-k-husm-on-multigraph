@@ -14,7 +14,7 @@ from pathlib import Path
 
 import yaml
 
-SWEEP = ("K", "mer", "ieu_bound", "incremental_domains", "enable_top_k")
+SWEEP = ("wdist", "K", "mer", "ieu_bound", "incremental_domains", "enable_top_k")
 
 
 @dataclass(frozen=True)
@@ -26,16 +26,19 @@ class Cell:
     bound: str
     inc: bool
     topk: bool
+    wdist: str = "gaussian"
 
     @property
     def id(self) -> str:
         suffix = "" if self.topk else ".notopk"
+        if self.wdist != "gaussian":   # gaussian keeps the old ids, so old runs stay resumable
+            suffix += f".{self.wdist}"
         return f"{self.dataset}.K{self.K}.mer{self.mer}.{self.bound}.inc{str(self.inc).lower()}{suffix}"
 
     @property
     def group(self) -> tuple:
         """Cells of one group differ only in K and mer (timeout cut-off scope)."""
-        return (self.dataset, self.bound, self.inc, self.topk)
+        return (self.dataset, self.wdist, self.bound, self.inc, self.topk)
 
 
 @dataclass
@@ -43,7 +46,7 @@ class Lane:
     name: str
     cpus: str          # taskset list ("0", "2-3"); "" = not pinned
     heap: str
-    params: dict       # scalar options passed to the JVM (nlabels, wdist, ...)
+    params: dict       # scalar options passed to the JVM (nlabels, label_mode, ...)
     cells: list[Cell] = field(default_factory=list)
     young: str = ""    # -Xmn; "" = sized by the JVM
 
@@ -101,8 +104,8 @@ def load(path: Path) -> Config:
                 raise SystemExit(f"error: dataset file not found: {catalog[ds]}")
             seen_ds[ds] = name
             axes = [_list(params.get(a, d)) for a, d in
-                    zip(SWEEP, ([10], [1], ["ivu"], [True], [True]))]
-            for K, mer, bound, inc, topk in itertools.product(*axes):
-                lane.cells.append(Cell(ds, catalog[ds], K, mer, bound, inc, topk))
+                    zip(SWEEP, (["gaussian"], [10], [1], ["ivu"], [True], [True]))]
+            for wdist, K, mer, bound, inc, topk in itertools.product(*axes):
+                lane.cells.append(Cell(ds, catalog[ds], K, mer, bound, inc, topk, wdist))
         lanes.append(lane)
     return Config(run, lanes)

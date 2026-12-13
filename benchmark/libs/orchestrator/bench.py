@@ -31,7 +31,7 @@ from benchmark.libs.orchestrator.store import TERMINAL, Run, now
 
 DEFAULT_CONFIG = "benchmark/cli/benchmark.yaml"
 # yaml key -> JVM flag, for the options that are not swept
-FLAGS = {"nlabels": "--nlabels", "label_mode": "--label-mode", "wdist": "--wdist",
+FLAGS = {"nlabels": "--nlabels", "label_mode": "--label-mode",
          "max_m": "--max-m", "max_v": "--max-v", "min_util": "--min-util",
          "mem_logger_ms": "--mem-logger-ms", "log_level": "--log-level", "profile": "--profile"}
 
@@ -58,7 +58,7 @@ class Worker:
         cmd += ["java", *shlex.split(opts), "-cp", r["jar"], r.get("main", "topk.husm.mg.cli.MgBenchOne"),
                 cell.dataset, "--edges-file", cell.path, "--K", str(cell.K), "--mer", str(cell.mer),
                 "--use-bound", cell.bound, "--incremental-domains", fmt(cell.inc),
-                "--enable-top-k", fmt(cell.topk)]
+                "--enable-top-k", fmt(cell.topk), "--wdist", cell.wdist]
         for key, flag in FLAGS.items():
             value = p.get(key, r.get(key))
             if isinstance(value, list):   # a swept-looking list: the first value wins
@@ -113,7 +113,7 @@ class Worker:
                     return
                 if self.run.status(cell.id) in TERMINAL:
                     continue
-                base = {"dataset": cell.dataset}
+                base = {"dataset": cell.dataset, "wdist": cell.wdist}
                 if (blocker := self.blocker(cell)):
                     print(f"[{self.lane.name}] skipped {cell.id}: {blocker.id} timed out")
                     self.run.write(cell.id, self.lane.name, "skipped", base)

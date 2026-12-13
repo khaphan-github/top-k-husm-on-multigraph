@@ -38,7 +38,7 @@ parameters:
   mer: [1,2,3,4]                 # pilot: mer=4 timeout ngay ở K=10 trên college-msg
   nlabels: [20]
   label_mode: [random]
-  wdist: [gaussian]
+  wdist: [gaussian, lognormal]   # swept; each one gets its own set of plots
   ieu_bound: [ivu, eu, tub]
   incremental_domains: [false]
   enable_top_k: [true]     # false = mine every pattern with s > 0 (K and theta pruning ignored)

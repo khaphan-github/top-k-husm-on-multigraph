@@ -28,15 +28,32 @@ from benchmark.libs.orchestrator.notify import send_report  # noqa: E402
 from benchmark.libs.orchestrator.store import Run  # noqa: E402
 from benchmark.libs.visualize.utils.report import ReportViewer  # noqa: E402
 from benchmark.libs.visualize.utils.themes import DEFAULT_THEME, THEMES  # noqa: E402
+from benchmark.libs.visualize.utils.weights import plot_weights  # noqa: E402
 
 
-def draw(run: Run, theme: str) -> str:
+def draw_weights(run: Run, cfg_path: Path, theme: str) -> None:
+    """Weight histograms; they depend only on the config, so draw them once per theme."""
+    snapshot = run.dir / "config.yaml"
+    cells = [c for lane in config.load(snapshot if snapshot.exists() else cfg_path).lanes
+             for c in lane.cells]
+    datasets = {c.dataset: c.path for c in cells}
+    wdists = sorted({c.wdist for c in cells})
+    out = run.dir / "plots" / "weights_distribution"
+    stamp = out.with_name(".weights")
+    key = f"{theme} {datasets} {wdists}"
+    if not (stamp.exists() and stamp.read_text() == key):
+        plot_weights(datasets, wdists, out, theme=theme)
+        stamp.write_text(key)
+
+
+def draw(run: Run, theme: str, cfg_path: Path) -> str:
     csv = run.export_csv()
     digest = hashlib.sha1(csv.read_bytes() + theme.encode()).hexdigest()
     plots, stamp = run.dir / "plots", run.dir / "plots" / ".stamp"
     if stamp.exists() and stamp.read_text() == digest:
         return "unchanged"
     plots.mkdir(exist_ok=True)
+    draw_weights(run, cfg_path, theme)
     try:
         ReportViewer(csv, out_dir=plots, theme=theme).plot_all(show=False, close=True)
     except ValueError as err:   # no finished cell yet
@@ -65,7 +82,7 @@ def main() -> int:
             return 0
         runs = Run.all(root) if args.all else [Run.find(root, args.run_id)]
         for run in runs:
-            print(f"{run.id}: {draw(run, theme)}")
+            print(f"{run.id}: {draw(run, theme, Path(args.config))}")
             if (run.dir / "plots" / ".stamp").exists():
                 print(f"{run.id}: {send_report(run, run.dir / 'plots')}")
     return 0

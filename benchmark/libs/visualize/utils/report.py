@@ -152,6 +152,24 @@ class ReportViewer:
     def n_rows(self) -> int:
         return int(len(self.df))
 
+    @property
+    def wdists(self) -> list[str]:
+        """Phân phối trọng số có trong dữ liệu (rỗng nếu CSV không có cột ``wdist``)."""
+        if "wdist" not in self.df.columns:
+            return []
+        return sorted(self.df["wdist"].dropna().astype(str).unique().tolist())
+
+    def _select_wdist(self, wdist: str | None) -> tuple[pd.DataFrame, str | None]:
+        """Một hình chỉ vẽ một phân phối: số liệu của hai phân phối không được gộp."""
+        found = self.wdists
+        if wdist is None:
+            if len(found) > 1:
+                raise ValueError(f"Dữ liệu có nhiều wdist {found}, hãy truyền wdist=...")
+            wdist = found[0] if found else None
+        if wdist is None:
+            return self.df, None
+        return self.df[self.df["wdist"] == wdist], wdist
+
     def metrics(self) -> dict[str, tuple[str, str]]:
         """metric khả dụng -> (ylabel, tên ngắn) — bỏ metric không có dữ liệu."""
         out: dict[str, tuple[str, str]] = {}
@@ -177,7 +195,7 @@ class ReportViewer:
         ``allocated_mb`` = tổng bộ nhớ cấp phát khi mine (không phải peak).
         """
         cols = [c for c in ("mem_logger_mb", "allocated_mb") if c in self.df.columns]
-        keys = [k for k in (self.cfg.dataset, self.cfg.row, self.cfg.x, self.cfg.hue) if k]
+        keys = [k for k in ("wdist" if self.wdists else None, self.cfg.dataset, self.cfg.row, self.cfg.x, self.cfg.hue) if k]
         tbl = self.df.groupby(keys, observed=True)[cols].mean().round(1)
         return tbl.rename(columns={"mem_logger_mb": "peak_memory"})
 
@@ -188,7 +206,7 @@ class ReportViewer:
     def plot(self, metric: str, ylabel: str | None = None, *,
              caption: str | None = None, name: str | None = None,
              show: bool = True, save: bool | None = None,
-             **overrides) -> tuple[Any, Any, pd.DataFrame]:
+             wdist: str | None = None, **overrides) -> tuple[Any, Any, pd.DataFrame]:
         """Vẽ 1 metric: cột = dataset, dòng = MER, trục X = K, thanh = IVU/EU.
 
         ``overrides`` ghi đè :class:`ChartConfig` cho riêng hình này, ví dụ
@@ -201,16 +219,18 @@ class ReportViewer:
         cfg = replace(self.cfg, **overrides) if overrides else self.cfg
         ylab, short = available.get(metric, (ylabel or metric, metric))
         ylab = ylabel or ylab
-        key = name or metric
+        data, wdist = self._select_wdist(wdist)
+        key = name or (f"{metric}_{wdist}" if wdist else metric)
 
         if caption is None:
             caption = (f"{short} theo {cfg.x_label or cfg.x.upper()}"
                        + (f" và {cfg.row_name or cfg.row.upper()}" if cfg.row else "")
-                       + f" — {self.n_datasets} dataset")
+                       + f" — {data[cfg.dataset].nunique()} dataset"
+                       + (f", trọng số {wdist}" if wdist else ""))
 
         want_save = self.save if save is None else save
         fig, axes, stats = plot_dataset_grid(
-            self.df, metric, ylab,
+            data, metric, ylab,
             dataset=cfg.dataset, x=cfg.x, hue=cfg.hue, row=cfg.row,
             dataset_order=cfg.dataset_order, row_order=cfg.row_order,
             x_order=cfg.x_order, hue_order=cfg.hue_order,
@@ -231,7 +251,7 @@ class ReportViewer:
     def plot_pooled(self, metric: str, ylabel: str | None = None, *,
                     facet: str | None = None, caption: str | None = None,
                     name: str | None = None, show: bool = True,
-                    save: bool | None = None) -> tuple[Any, Any, pd.DataFrame]:
+                    save: bool | None = None, wdist: str | None = None) -> tuple[Any, Any, pd.DataFrame]:
         """Biểu đồ gộp mọi dataset (kiểu cũ) để đối chiếu."""
         available = self.metrics()
         if metric not in self.df.columns:
@@ -240,11 +260,12 @@ class ReportViewer:
         facet = facet or self.cfg.row or self.cfg.dataset
         ylab, short = available.get(metric, (ylabel or metric, metric))
         ylab = ylabel or ylab
-        key = name or f"{metric}_pooled"
+        data, wdist = self._select_wdist(wdist)
+        key = name or "_".join(p for p in (metric, wdist, "pooled") if p)
 
         want_save = self.save if save is None else save
         fig, axes, stats = plot_facet_bars(
-            self.df, metric, ylab,
+            data, metric, ylab,
             facet=facet, x=self.cfg.x, hue=self.cfg.hue,
             facet_order=self.cfg.row_order, x_order=self.cfg.x_order,
             hue_order=self.cfg.hue_order,
@@ -254,7 +275,8 @@ class ReportViewer:
             panel_size=self.cfg.panel_size, legend=self.cfg.legend,
             caption=caption or (
                 f"{short} theo {self.cfg.x_label or self.cfg.x.upper()}"
-                f" và {facet.upper()} (gộp mọi dataset)."
+                f" và {facet.upper()} (gộp mọi dataset"
+                + (f", trọng số {wdist})." if wdist else ").")
             ),
             save=self.out_dir / f"{key}" if want_save else None,
             dpi=self.dpi,
@@ -270,8 +292,11 @@ class ReportViewer:
         """Vẽ tất cả metric (mặc định: :data:`DEFAULT_METRICS` có dữ liệu)."""
         available = self.metrics()   # drops columns with no data (older runs)
         names = [m for m in (metrics or DEFAULT_METRICS) if m in available]
-        for metric in names:
-            self.plot(metric, show=False)
+        for wdist in self.wdists or [None]:
+            data, _ = self._select_wdist(wdist)
+            for metric in names:
+                if data[metric].notna().any():
+                    self.plot(metric, wdist=wdist, show=False)
         if show:
             plt.show()
         if close:
