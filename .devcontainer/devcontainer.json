@@ -14,7 +14,8 @@
 	"customizations": {
 		"vscode": {
 			"extensions": [
-				"mechatroner.rainbow-csv"
+				"mechatroner.rainbow-csv",
+				"ms-vscode.cpptools-extension-pack"
 			]
 		}
 	}
