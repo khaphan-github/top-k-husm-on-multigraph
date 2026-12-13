@@ -15,8 +15,9 @@ import java.util.Locale;
 
 /**
  * One config per JVM, one JSON result line. Measures CPU time, wall time and the SPMF-style
- * sampled peak heap ({@link MemLoggerSampler}, the only memory metric) around
- * {@link MgHUSM#mine} (graph loading excluded); warmup/repeats report medians. Use
+ * sampled peak heap ({@link MemLoggerSampler}) and the bytes allocated by the mining thread
+ * around {@link MgHUSM#mine} (graph loading excluded); warmup/repeats report medians.
+ * Allocation is a running total (freed objects included), not a footprint. Use
  * {@code --warmup 0 --repeats 1} for expensive configs.
  */
 public final class MgBenchOne {
@@ -53,7 +54,7 @@ public final class MgBenchOne {
 
         MultiGraph g = MgGraphLoader.build(edgesFile, nlabels, seed, wdist, labelMode);
         MgLog.debug("bench: dataset=%s edgesFile=%s K=%d enableTopK=%s minUtil=%.4f mer=%d"
-                        + " nlabels=%d labelMode=%s seed=%d wdist=%s ieuBound=%s"
+                        + " nlabels=%d labelMode=%s seed=%d wdist=%s useBound=%s"
                         + " incrementalDomains=%s prune=%s maxM=%d maxV=%d warmup=%d repeats=%d"
                         + " memLoggerMs=%d",
                 dataset, edgesFile, k, enableTopK, minUtil, mer, nlabels, labelMode, seed,
@@ -64,6 +65,9 @@ public final class MgBenchOne {
                 maxMultiplicity, maxVertices, boundType, incrementalDomains, enableTopK, minUtil);
 
         ThreadMXBean bean = ManagementFactory.getThreadMXBean();
+        // HotSpot extension; mining is single-threaded, so one thread's count is the total.
+        com.sun.management.ThreadMXBean allocationBean =
+                (com.sun.management.ThreadMXBean) bean;
 
         MgHUSM.Result last = null;
         double[] cpuMsAll = new double[repeats];
@@ -71,6 +75,7 @@ public final class MgBenchOne {
         long[] memLoggerPeakAll = new long[repeats];
         long[] memLoggerSamplesAll = new long[repeats];
         long[] memLiveAll = new long[repeats];
+        long[] allocatedAll = new long[repeats];
         for (int i = 0; i < warmup + repeats; i++) {
             long cpuBefore = bean.getCurrentThreadCpuTime(); // ns
             long wallBefore = System.nanoTime();
@@ -79,7 +84,9 @@ public final class MgBenchOne {
             // Per-run table: without this the --profile counters would accumulate over
             // warmup + repeats and report sums instead of one mining run.
             if (MgProfile.isEnabled()) MgProfile.reset();
+            long allocatedBefore = allocationBean.getCurrentThreadAllocatedBytes();
             MgHUSM.Result res = MgHUSM.mine(g, cfg);
+            long allocated = allocationBean.getCurrentThreadAllocatedBytes() - allocatedBefore;
             long memLoggerPeak = 0;
             long memLoggerSamples = 0;
             if (memLogger != null) {
@@ -95,6 +102,7 @@ public final class MgBenchOne {
                 wallMsAll[r] = (wallAfter - wallBefore) / 1e6;
                 memLoggerPeakAll[r] = memLoggerPeak;
                 memLoggerSamplesAll[r] = memLoggerSamples;
+                allocatedAll[r] = allocated;
                 // Live set after a full GC, taken AFTER the timed section (cpu/wall already
                 // captured). Unlike the sampled peak it does not depend on where the GC
                 // happened to run, and the GC also clears the heap before the next repeat.
@@ -116,19 +124,21 @@ public final class MgBenchOne {
         long memLoggerPeak = medianLong(memLoggerPeakAll);
         long memLoggerSamples = medianLong(memLoggerSamplesAll);
         long memLive = medianLong(memLiveAll);
+        long allocated = medianLong(allocatedAll);
 
         String json = String.format(Locale.ROOT,
                 "{\"dataset\":\"%s\",\"K\":%d,\"enable_top_k\":%s,\"min_util\":%.4f,\"mer\":%d,\"nlabels\":%d,\"wdist\":\"%s\",\"label_mode\":\"%s\",\"ieu_bound\":\"%s\",\"incremental_domains\":%s,\"max_m\":%d,\"max_v\":%d,\"evaluated\":%d,"
                         + "\"expanded\":%d,\"pruned\":%d,\"theta\":%.4f,\"cpu_ms\":%.2f,\"wall_ms\":%.2f,"
                         + "\"mem_logger_peak_bytes\":%d,\"mem_logger_interval_ms\":%d,\"mem_logger_samples\":%d,"
-                        + "\"mem_live_bytes\":%d,"
+                        + "\"mem_live_bytes\":%d,\"allocated_bytes\":%d,"
                         + "\"warmup\":%d,\"repeats\":%d}",
                 dataset, k, enableTopK, minUtil, mer, nlabels, wdist, labelMode, boundType,
                 incrementalDomains, maxMultiplicity, maxVertices,
                 last.stats.evaluated, last.stats.expanded, last.stats.pruned,
                 last.stats.finalThreshold,
                 cpuMs, wallMs,
-                memLoggerPeak, memLoggerMs, memLoggerSamples, memLive, warmup, repeats);
+                memLoggerPeak, memLoggerMs, memLoggerSamples, memLive, allocated,
+                warmup, repeats);
         System.out.println(json);
         if (reportFile != null) {
             MgReport.write(reportFile, json + System.lineSeparator());

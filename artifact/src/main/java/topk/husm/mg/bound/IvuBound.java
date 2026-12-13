@@ -1,14 +1,16 @@
 package topk.husm.mg.bound;
 
-/** IVU(P) = sum over ESVs of the max external utility inside each ball. */
-public final class IvuBound implements PruningBound {
-    public static final IvuBound INSTANCE = new IvuBound();
+import topk.husm.mg.graph.MultiGraph;
 
-    private IvuBound() {
+/** IVU(P) = sum over ESVs of the max external utility inside each ball. */
+public final class IvuBound extends BallMaximaBound {
+
+    IvuBound(MultiGraph graph, int mer) {
+        super(graph, mer);
     }
 
     @Override
-    public double compute(BallMaxima maxima, int support) {
+    double fold(BallMaxima maxima, int support) {
         double[] values = maxima.all();
         double total = 0;
         for (int index = 0, len = maxima.allCount(); index < len; index++) total += values[index];

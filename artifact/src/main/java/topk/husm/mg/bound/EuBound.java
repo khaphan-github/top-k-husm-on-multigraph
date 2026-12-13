@@ -1,14 +1,16 @@
 package topk.husm.mg.bound;
 
-/** EU(P) = sum of the top-CMNI(P) of the per-ball maxima (all edges). */
-public final class EuBound implements PruningBound {
-    public static final EuBound INSTANCE = new EuBound();
+import topk.husm.mg.graph.MultiGraph;
 
-    private EuBound() {
+/** EU(P) = sum of the top-CMNI(P) of the per-ball maxima (all edges). */
+public final class EuBound extends BallMaximaBound {
+
+    EuBound(MultiGraph graph, int mer) {
+        super(graph, mer);
     }
 
     @Override
-    public double compute(BallMaxima maxima, int support) {
+    double fold(BallMaxima maxima, int support) {
         return TopKSum.of(maxima.all(), maxima.allCount(), support);
     }
 }

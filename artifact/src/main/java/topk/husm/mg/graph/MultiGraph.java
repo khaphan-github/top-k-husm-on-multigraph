@@ -143,6 +143,11 @@ public final class MultiGraph {
         return neighborIds[vertex];
     }
 
+    /** Edge types to {@code neighborIds(vertex)[neighborIndex]}, ascending (read-only). */
+    public int[] edgeTypesAt(int vertex, int neighborIndex) {
+        return neighborBundles[vertex][neighborIndex].types();
+    }
+
     /** Vertices carrying {@code label}, in ascending vertex order. */
     public List<Integer> verticesWithLabel(int label) {
         return verticesByLabel.getOrDefault(label, List.of());

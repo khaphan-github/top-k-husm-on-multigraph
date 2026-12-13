@@ -64,7 +64,7 @@ public class DataMiningBenchmark {
     public int maxV;
 
     @Param({"ivu"})
-    public String ieuBound;
+    public String useBound;
 
     private MultiGraph graph;
     private MgHUSM.Config cfg;
@@ -76,7 +76,7 @@ public class DataMiningBenchmark {
         graph = MgGraphLoader.build(edgesFile, nlabels, 42, wdist,
                 VertexLabelMode.from(labelMode));
         cfg = TestConfig.of(K, mer, true, false, maxM, maxV,
-                MgBoundType.from(ieuBound), true);
+                MgBoundType.from(useBound), true);
     }
 
     @Benchmark

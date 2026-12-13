@@ -1,16 +1,16 @@
 version: 2
 
 run:
-  jar: artifact/target/top-k-husm-mg-0.4.0-SNAPSHOT.jar
+  jar: artifact/target/top-k-husm-mg-1.4.0-SNAPSHOT.jar
   main: topk.husm.mg.cli.MgBenchOne
   output_root: benchmark/results   # each start creates <output_root>/<run_id>/
   mode: new                        # new = fresh run id | resume = continue unfinished cells
   run_id: ""                       # with mode: resume, "" = latest run
-  plot_every_min: 1              # redraw plots while running (and once at the end); 0 = off
+  plot_every_min: 10              # redraw plots while running (and once at the end); 0 = off
   plot_theme: paper                # bar: paper | slides | ocean | mono ; line: paper-line | slides-line | mono-line | dark-line
   warmup: 1
-  repeats: 3
-  timeout_sec: 300                 # budget for ONE mining run (a cell = warmup+repeats runs)
+  repeats: 5
+  timeout_sec: 900                 # budget for ONE mining run (a cell = warmup+repeats runs)
   heap: 2g                         # default -Xmx per JVM, a lane can override it
   young: 128m                      # -Xmn, fixed young gen so sampled peak heap has less garbage; a lane can override; "" = JVM decides
   log_level: ""                    # off | error | warn | info | debug | trace ; "" = off

@@ -125,7 +125,7 @@ java -cp artifact/target/classes topk.husm.mg.cli.MgTopKMain college-msg \
 java -Xmx3g -cp "$CP" topk.husm.mg.cli.MgTopKMain dblp-multigraph \
   --edges-file "$DATA/dblp-multigraph.txt" \
   --K 100 --mer 2 --nlabels 20 --label-mode random --wdist gaussian \
-  --ieu-bound ivu --incremental-domains true \
+  --use-bound ivu --incremental-domains true \
   --out artifact/output/ --out-all -v
 
 # Min-util: giữ mọi pattern có u >= min-util (không có theta động)
@@ -145,7 +145,7 @@ Các flag hay dùng:
 | `--mer N` | multiplicity tối đa của cạnh (mặc định 1) |
 | `--min-util U` / `--minutil U` | ngưỡng utility cố định (mặc định 0) |
 | `--no-top-k`, `--enable-top-k false` | tắt Top-K, chuyển sang min-util |
-| `--ieu-bound ivu\|eu\|ceu` | loại bound dùng để prune |
+| `--use-bound ivu\|eu\|ceu\|tub` | loại bound dùng để prune |
 | `--no-incremental-domains` | tắt incremental domains |
 | `--noprune` / `--prune false` | tắt prune |
 | `--max-m N`, `--max-v N` | giới hạn số cạnh / số đỉnh của pattern |
@@ -175,7 +175,7 @@ mvn -q dependency:build-classpath -Dmdep.includeScope=test -Dmdep.outputFile=/tm
 
 java -cp "target/classes:target/test-classes:$(cat /tmp/mg-cp.txt)" \
   topk.husm.mg.DataMiningBenchmark \
-  -p dataset=college-msg -p K=10 -p mer=1 -p ieuBound=ivu
+  -p dataset=college-msg -p K=10 -p mer=1 -p useBound=ivu
 
 cd ..
 # tham số JMH khác: -wi 3 -i 5 -f 1 -r 2s -p mer=1,2,3
@@ -201,7 +201,7 @@ java -Xmx3g -cp "$JAR" topk.husm.mg.cli.MgBenchOne dblp-multigraph \
   --edges-file benchmark/dataset/formated/dblp-multigraph.txt \
   --K 100 --mer 2 --nlabels 20 \
   --label-mode random --wdist gaussian \
-  --ieu-bound ivu --incremental-domains true --enable-top-k true \
+  --use-bound ivu --incremental-domains true --enable-top-k true \
   --warmup 1 --repeats 3 --mem-logger-ms 10 \
   --out artifact/output/bench-dblp.json
 ```
@@ -222,7 +222,7 @@ median của các lần sau warmup; `--timeout` (khi dùng script) phải tính 
 java -Xmx3g -cp "$JAR" topk.husm.mg.cli.MgBenchMugram \
   --edges-file benchmark/dataset/formated/dblp-multigraph.txt \
   --K 10 --mer 1 --nlabels 20 --seed 42 --wdist gaussian \
-  --label-mode random --ieu-bound ivu --incremental-domains true \
+  --label-mode random --use-bound ivu --incremental-domains true \
   --prune true --warmup 3 --repeats 5 \
   --mem-logger-ms 10 --out artifact/output/bench-mugram.json
 ```
@@ -239,7 +239,7 @@ for ds in college-msg dblp-multigraph; do
       java -Xmx3g -cp "$JAR" topk.husm.mg.cli.MgBenchOne "$ds" \
         --edges-file "benchmark/dataset/formated/$ds.txt" \
         --K "$K" --mer "$mer" --nlabels 20 --label-mode random --wdist gaussian \
-        --ieu-bound ivu --incremental-domains false --enable-top-k true \
+        --use-bound ivu --incremental-domains false --enable-top-k true \
         --warmup 1 --repeats 3 --mem-logger-ms 10 \
         >> "$OUT/runs.jsonl"
     done

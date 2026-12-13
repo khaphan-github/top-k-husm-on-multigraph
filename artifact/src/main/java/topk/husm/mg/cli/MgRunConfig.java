@@ -32,7 +32,7 @@ record MgRunConfig(String dataset, Path edgesFile, int k, int mer, int nlabels,
                 opt.longValue("--seed", 42L),
                 opt.value("--weight", opt.value("--wdist", "gaussian")),
                 // HUSM Algorithms 1-3 prune with CEU; the baseline CLI defaults to it too.
-                MgBoundType.from(opt.value("--ieu-bound", "ceu")),
+                MgBoundType.from(opt.value("--use-bound", "ceu")),
                 incrementalDomains(opt),
                 enableTopK,
                 minUtil,

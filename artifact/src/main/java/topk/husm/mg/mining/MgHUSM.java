@@ -1,6 +1,9 @@
 package topk.husm.mg.mining;
 
+import topk.husm.mg.bound.BoundInput;
+import topk.husm.mg.bound.ChildBound;
 import topk.husm.mg.bound.MgBoundType;
+import topk.husm.mg.bound.PruningBound;
 import topk.husm.mg.csp.CMNITable;
 import topk.husm.mg.csp.MgOccurrences;
 import topk.husm.mg.dfs.MgDFSCode;
@@ -60,6 +63,8 @@ public final class MgHUSM {
         public long rejectedNonMin;
         /** Candidates dropped by {@code maxM}/{@code maxV}. */
         public long rejectedCap;
+        /** Candidates dropped by a child bound (TUB only) before any occurrence search. */
+        public long prefiltered;
         /** Evaluated patterns with CMNI = 0. */
         public long zeroSupport;
         /** Root patterns with s &gt; 0 that were expanded. */
@@ -85,12 +90,15 @@ public final class MgHUSM {
     private final MgAlphabet alphabet;
     private final Result result = new Result();
     private final MgTopK topK;
+    private final PruningBound pruningBound;
 
     private MgHUSM(MultiGraph graph, Config config) {
         this.graph = graph;
         this.config = config;
         this.alphabet = new MgAlphabet(graph.seedTypes());
         this.topK = new MgTopK(config.k(), config.enableTopK(), config.minUtil(), result.top);
+        this.pruningBound = config.boundType()
+                .create(graph, alphabet.forwardTypes(), config.mer());
     }
 
     public static Result mine(MultiGraph graph, Config config) {
@@ -128,7 +136,7 @@ public final class MgHUSM {
     private MgEval evaluateAndRecord(MgDFSCode code, CMNITable parentImages) {
         MgProfile.begin();
         MgEval evaluation = MgValueCompute.evaluate(graph, code, config.mer(),
-                config.boundType(), parentImages);
+                pruningBound, parentImages);
         MgProfile.end("expand/evaluate");
         result.stats.evaluated++;
         if (evaluation.support() == 0) result.stats.zeroSupport++;
@@ -136,13 +144,28 @@ public final class MgHUSM {
         return evaluation;
     }
 
-    /** True (and counted) when the pattern's bound is below the current threshold. */
-    private boolean prunedByBound(Candidate candidate) {
+    /**
+     * True (and counted) when the pattern's bound is below the current threshold. The
+     * threshold only rises, so such a pattern is never expanded and need not be retained.
+     */
+    private boolean prunedByBound(MgEval evaluation) {
         if (!config.prune()) return false;
-        double bound = candidate.evaluation().bound();
+        double bound = evaluation.bound();
         double threshold = topK.threshold();
         if (bound >= threshold - BOUND_EPS) return false;
         result.stats.pruned++;
+        return true;
+    }
+
+    /**
+     * True (and counted) when the child bound shows, from the parent alone, that neither the
+     * child nor any of its extensions can reach the threshold. Such a child is never
+     * evaluated, so it does not appear in {@link Result#rows}.
+     */
+    private boolean prefiltered(ChildBound childBound, MgEdgeTuple added) {
+        if (childBound == null) return false;
+        if (childBound.of(added) >= topK.threshold() - BOUND_EPS) return false;
+        result.stats.prefiltered++;
         return true;
     }
 
@@ -151,25 +174,46 @@ public final class MgHUSM {
         result.stats.expanded++;
         result.stats.maxDepth = Math.max(result.stats.maxDepth, dfsCode.size());
         if (evaluation.multiplicity() < config.maxMultiplicity()) {
-            List<Candidate> children = generateChildren(dfsCode, inheritedImages);
+            List<Candidate> children = generateChildren(dfsCode, evaluation,
+                    inheritedImages);
             // HUSM Algorithm 2 (line 10): visit extensions in generation order.
             for (Candidate child : children) {
-                if (prunedByBound(child)) continue;
+                // the threshold may have risen since the child was generated
+                if (prunedByBound(child.evaluation())) continue;
                 expand(child.dfsCode(), child.evaluation(), child.evaluation().imageTable());
             }
         }
         MgProfile.end("expand");
     }
 
-    /** Evaluates every minimal, in-cap extension of {@code dfsCode}; returns the supported ones. */
-    private List<Candidate> generateChildren(MgDFSCode dfsCode, CMNITable inheritedImages) {
+    /**
+     * The child filter of the node being expanded, or {@code null} when unused. Built only
+     * here, so waiting candidates hold no filter state.
+     */
+    private ChildBound childBoundOf(MgDFSCode code, MgEval evaluation, CMNITable images) {
+        if (!config.prune()) return null;
+        return pruningBound.childBound(() -> {
+            CMNITable table = images != null ? images
+                    : MgOccurrences.images(graph, code.labels(), code.patternEdges(),
+                            config.mer(), null);
+            return new BoundInput(evaluation.support(), evaluation.utility(), table.images(0),
+                    code.vertexLabel(0));
+        }, evaluation.multiplicity());
+    }
+
+    /** Evaluates every minimal, in-cap extension of {@code dfsCode}; returns those that may
+     *  be expanded (supported and not pruned). */
+    private List<Candidate> generateChildren(MgDFSCode dfsCode, MgEval evaluation,
+                                             CMNITable inheritedImages) {
         MgProfile.begin();
         LinkedHashSet<MgEdgeTuple> extensions = MgExtensions.rightmost(dfsCode, alphabet);
         MgProfile.end("expand/extensions");
         CMNITable parentImages = config.incrementalDomains() ? inheritedImages : null;
         List<Candidate> children = new ArrayList<>();
+        ChildBound childBound = childBoundOf(dfsCode, evaluation, inheritedImages);
         for (MgEdgeTuple extension : extensions) {
             result.stats.candidates++;
+            if (prefiltered(childBound, extension)) continue;
             MgDFSCode childCode = dfsCode.extend(extension);
             MgProfile.begin();
             boolean isMinimal = MgMinCode.isMin(childCode);
@@ -180,7 +224,7 @@ public final class MgHUSM {
             }
             if (exceedsCap(childCode)) continue;
             MgEval childEvaluation = evaluateAndRecord(childCode, parentImages);
-            if (childEvaluation.support() == 0) continue;
+            if (childEvaluation.support() == 0 || prunedByBound(childEvaluation)) continue;
             // keep image tables only when the child will be expanded
             boolean keepImages = config.incrementalDomains()
                     && childCode.multiplicity() < config.maxMultiplicity();
@@ -190,7 +234,7 @@ public final class MgHUSM {
         return children;
     }
 
-    /** Evaluates every 1-edge seed type; returns the supported ones in seed order. */
+    /** Evaluates every 1-edge seed type; returns those that may be expanded, in seed order. */
     private List<Candidate> generateRoots() {
         List<Candidate> roots = new ArrayList<>();
         for (SeedType seed : alphabet.forwardTypes()) {
@@ -199,7 +243,7 @@ public final class MgHUSM {
             if (exceedsCap(rootCode)) continue;
             MgEval rootEvaluation = evaluateAndRecord(rootCode, null);
             // avoid retaining root image tables; rebuild them on expansion
-            if (rootEvaluation.support() > 0) {
+            if (rootEvaluation.support() > 0 && !prunedByBound(rootEvaluation)) {
                 roots.add(new Candidate(rootCode, rootEvaluation.withoutImages()));
             }
         }
@@ -226,7 +270,7 @@ public final class MgHUSM {
         result.stats.roots = roots.size();
         // HUSM Algorithm 1 (line 3): iterate 1-edges in seed-type order.
         for (Candidate root : roots) {
-            if (prunedByBound(root)) continue;
+            if (prunedByBound(root.evaluation())) continue;
             MgProfile.begin();
             CMNITable rootImages = !config.incrementalDomains()
                     || root.evaluation().multiplicity() >= config.maxMultiplicity()
@@ -249,11 +293,12 @@ public final class MgHUSM {
     private void logSummary() {
         MemoryLogger memory = MemoryLogger.getInstance();
         memory.checkMemory();
-        MgLog.info("mine done: evaluated=%d expanded=%d pruned=%d candidates=%d nonMin=%d cap=%d"
+        MgLog.info("mine done: evaluated=%d expanded=%d pruned=%d candidates=%d nonMin=%d cap=%d prefiltered=%d"
                         + " zeroSupport=%d roots=%d maxDepth=%d theta=%.4f heap=%d rows=%d"
                         + " peakMem=%s elapsed=%.1fms",
                 result.stats.evaluated, result.stats.expanded, result.stats.pruned,
                 result.stats.candidates, result.stats.rejectedNonMin, result.stats.rejectedCap,
+                result.stats.prefiltered,
                 result.stats.zeroSupport, result.stats.roots, result.stats.maxDepth,
                 result.stats.finalThreshold, topK.heapSize(), result.rows.size(),
                 MemoryLogger.formatMemory(memory.getMaxMemory(), MemoryLogger.MemoryUnit.MB),

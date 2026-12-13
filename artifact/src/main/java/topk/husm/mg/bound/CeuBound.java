@@ -1,17 +1,19 @@
 package topk.husm.mg.bound;
 
+import topk.husm.mg.graph.MultiGraph;
+
 /**
  * CEU(P) = EU restricted to edges whose BOTH endpoint labels are {@code >= label(v0)}.
  * Sound because in a minimum DFS code {@code v0} carries the minimum pattern label.
  */
-public final class CeuBound implements PruningBound {
-    public static final CeuBound INSTANCE = new CeuBound();
+public final class CeuBound extends BallMaximaBound {
 
-    private CeuBound() {
+    CeuBound(MultiGraph graph, int mer) {
+        super(graph, mer);
     }
 
     @Override
-    public double compute(BallMaxima maxima, int support) {
+    double fold(BallMaxima maxima, int support) {
         return TopKSum.of(maxima.ge(), maxima.geCount(), support);
     }
 }

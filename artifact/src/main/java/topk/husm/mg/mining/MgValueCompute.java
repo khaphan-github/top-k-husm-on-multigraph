@@ -1,7 +1,7 @@
 package topk.husm.mg.mining;
 
-import topk.husm.mg.bound.BallMaxima;
-import topk.husm.mg.bound.MgBoundType;
+import topk.husm.mg.bound.BoundInput;
+import topk.husm.mg.bound.PruningBound;
 import topk.husm.mg.csp.CMNITable;
 import topk.husm.mg.csp.MgOccurrences;
 import topk.husm.mg.dfs.MgDFSCode;
@@ -13,8 +13,8 @@ import topk.husm.mg.log.MgProfile;
 import java.util.List;
 
 /**
- * Utility {@code u(P) = CMNI(P) * mean external utility} plus the three pruning
- * bounds of the baseline HUSM ({@code IVU}, {@code EU}, {@code CEU}):
+ * Utility {@code u(P) = CMNI(P) * mean external utility} plus the selected
+ * pruning bound. The three bounds of the baseline HUSM are:
  *
  * <pre>
  *   IVU(P) = sum over ESVs of the max external utility inside each ball
@@ -22,10 +22,8 @@ import java.util.List;
  *   CEU(P) = same, over edges whose BOTH endpoint labels are &gt;= label(v0)
  * </pre>
  *
- * <p>Each call builds a per-image segment (both ESV maxima from one ball traversal) and
- * folds it with the baseline {@code combine} formulas (IVU = plain sum, EU/CEU = top-CMNI
- * sum). Only the bound selected by {@link MgBoundType} (the {@code --ieu-bound} option) is computed. When the ball-maxima multiset has at
- * most CMNI entries, EU == IVU and no sort runs.
+ * <p>Each evaluation computes only the {@link PruningBound} selected by the
+ * {@code --use-bound} option; the artifact adds TUB to the baseline three.
  *
  * <p>In the multigraph model external utility lives on EDGE TYPES
  * ({@link MultiGraph#extOf(int)}) rather than on vertex labels. IVU and EU are
@@ -46,7 +44,7 @@ public final class MgValueCompute {
      * @param support      CMNI support s(P)
      * @param multiplicity pattern edge multiplicity m(P)
      * @param utility      exact utility u(P)
-     * @param bound        the pruning bound chosen by {@code --ieu-bound} (only that one is computed)
+     * @param bound        the pruning bound chosen by {@code --use-bound} (only that one is computed)
      * @param imageTable   exact image sets, or {@code null} when they are not retained
      */
     public record MgEval(int support, int multiplicity, double utility, double bound,
@@ -61,14 +59,14 @@ public final class MgValueCompute {
 
     /**
      * Full HUSM Algorithm 3 on one pattern: build the image table, take the per-image
-     * segment, fold it into u and the selected bound.
+     * utility, then ask the selected bound.
      *
-     * @param boundType    the only pruning bound to compute
+     * @param pruningBound the only pruning bound to compute
      * @param parentImages optional image table of the code without its last edge; when
      *  present, child domains are seeded from it.
      */
     public static MgEval evaluate(MultiGraph g, MgDFSCode code, int mer,
-                                  MgBoundType boundType, CMNITable parentImages) {
+                                  PruningBound pruningBound, CMNITable parentImages) {
         int[] vertexLabels = code.labels();
         List<MgEdge> patternEdges = code.patternEdges();
         int multiplicity = code.multiplicity();
@@ -95,19 +93,10 @@ public final class MgValueCompute {
         }
         double utility = (double) support * (totalExternalUtility / multiplicity);
 
-        // One traversal of each image ball yields both ESV maxima (maxAll, maxGe).
-        int firstVertexLabel = vertexLabels[0];
-        int ballCount = imageTable.images(0).size();
-        BallMaxima maxima = new BallMaxima(ballCount);
-        double[] ballMaxima = new double[2]; // [all-label max, filtered max] of one ball
         MgProfile.begin();
-        for (int ballCenter : imageTable.images(0)) {
-            g.accelerator.ballMaxima(ballCenter, mer, firstVertexLabel, ballMaxima);
-            maxima.add(ballMaxima[0], ballMaxima[1]);
-        }
+        double bound = pruningBound.compute(
+                new BoundInput(support, utility, imageTable.images(0), vertexLabels[0]));
         MgProfile.end("eval/bounds");
-
-        double bound = boundType.bound().compute(maxima, support);
 
         return new MgEval(support, multiplicity, utility, bound, imageTable);
     }
