@@ -118,6 +118,7 @@ class Graph:
 def load_graph(path: Path, nlabels: int, seed: int, wdist: str) -> Graph:
     pair_types: dict[tuple[int, int], dict[int, int]] = {}
     max_vertex = -1
+    real: dict[tuple[int, int, int], float] = {}   # (x, y, type) -> heaviest file weight
     with open(path, encoding="utf-8") as fh:
         for lineno, line in enumerate(fh, 1):
             if not line.strip():
@@ -131,7 +132,11 @@ def load_graph(path: Path, nlabels: int, seed: int, wdist: str) -> Graph:
             max_vertex = max(max_vertex, u, v)
             by_type = pair_types.setdefault((min(u, v), max(u, v)), {})
             for tok in raw.strip().split(","):
-                t = int(tok)
+                name, _, weight = tok.partition(":")
+                t = int(name)
+                if weight:
+                    key = (min(u, v), max(u, v), t)
+                    real[key] = max(float(weight), real.get(key, 0.0))
                 by_type[t] = by_type.get(t, 0) + 1
 
     n = max_vertex + 1
@@ -144,7 +149,12 @@ def load_graph(path: Path, nlabels: int, seed: int, wdist: str) -> Graph:
     for pair in sorted(pair_types):
         for t in sorted(pair_types[pair]):
             for _ in range(pair_types[pair][t]):
-                w = draw_weight(rng, wdist)
+                if wdist == "real":
+                    w = real.get((*pair, t))
+                    if w is None:
+                        raise SystemExit(f"{path}: wdist=real needs 'type:weight' on every edge")
+                else:
+                    w = draw_weight(rng, wdist)
                 ext[t] = max(ext.get(t, float("-inf")), w)
 
     adj: dict[int, set[int]] = {v: set() for v in range(n)}

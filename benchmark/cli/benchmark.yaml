@@ -6,7 +6,7 @@ run:
   output_root: benchmark/results   # each start creates <output_root>/<run_id>/
   mode: new                        # new = fresh run id | resume = continue unfinished cells
   run_id: ""                       # with mode: resume, "" = latest run
-  plot_every_min: 10              # redraw plots while running (and once at the end); 0 = off
+  plot_every_min: 2              # redraw plots while running (and once at the end); 0 = off
   plot_theme: paper                # bar: paper | slides | ocean | mono ; line: paper-line | slides-line | mono-line | dark-line
   warmup: 1
   repeats: 5
@@ -20,19 +20,23 @@ run:
 # cpus (taskset list, "" = unpinned) must not overlap. `parameters` overrides the global ones.
 # Omit `lanes` to run every dataset sequentially in one unpinned lane.
 lanes:
-  - name: dblp
+  - name: full-k            # K theo `parameters` global; dataset nhỏ chạy trước
     cpus: "0"
     heap: 4g
-    datasets: [dblp-multigraph]
-  - name: celegans
-    cpus: "2"
-    heap: 2g
-    datasets: [celegans-connectome]
-    parameters:
-      K: [10, 50, 100, 250, 500]            # eu: K=40 đã timeout ở mer=3 (lognormal)
-  - name: arxiv
+#     datasets: [padgett-florence, london-transport, cs-aarhus, human-microbiome,
+#                pierre-auger, bn-fly-drosophila, drosophila-genetic, dblp-multigraph]
+    datasets: [london-transport, pierre-auger]
+#   - name: low-k-2g
+#     cpus: "2"
+#     heap: 2g
+#     datasets: [celegans-connectome, college-msg]
+#     parameters:
+#       K: [10, 50, 100, 250, 500]            # eu: K=40 đã timeout ở mer=3 (lognormal)
+  - name: low-k-4g          # nhiều seed vector / nhiều đỉnh nên cần heap lớn hơn
     cpus: "3"
-    heap: 2g
+    heap: 4g
+#     datasets: [arxiv-netscience, email-eu-core-temporal, sx-mathoverflow, sx-askubuntu,
+#                lazega-law-firm, eu-air-transportation, sx-superuser]   # 3 tập cuối timeout trong pilot, chạy sau cùng
     datasets: [arxiv-netscience]
     parameters:
       K: [10, 50, 100, 250, 500]           # ivu, eu ở mer>=3 timeout cả khi K=10
@@ -51,24 +55,45 @@ parameters:
   max_v: [null]
   mem_logger_ms: [50]      # the only memory metric: SPMF-style sampled used-heap peak; 0 = off
 
-# Đã loại khỏi campaign (timeout ngay ở K=10, mer=1 trong pilot):
-#   lazega-law-firm, eu-air-transportation, sx-superuser
+# lazega-law-firm, eu-air-transportation, sx-superuser: timeout ở K=10, mer=1 trong pilot;
+# vẫn chạy để báo cáo là TO.
+# real_weight: true -> dùng trọng số trong file (nhãn dạng type:weight), bỏ qua `wdist`.
+# Không đặt -> sinh trọng số theo `wdist`.
 datasets:
-  - id: dblp-multigraph
-    path: benchmark/dataset/formated/dblp-multigraph.txt
-  # - id: bn-fly-drosophila
-    # path: benchmark/dataset/formated/bn-fly-drosophila.txt
-  # - id: college-msg
-    # path: benchmark/dataset/formated/college-msg.txt
-  # - id: email-eu-core-temporal
-    # path: benchmark/dataset/formated/email-eu-core-temporal.txt
-  # - id: sx-askubuntu
-    # path: benchmark/dataset/formated/sx-askubuntu.txt
-  # - id: sx-mathoverflow
-    # path: benchmark/dataset/formated/sx-mathoverflow.txt
-  - id: celegans-connectome
-    path: benchmark/dataset/formated/celegans-connectome.txt
+#   - id: padgett-florence
+#     path: benchmark/dataset/formated/padgett-florence.txt
+  - id: london-transport
+    path: benchmark/dataset/formated/london-transport.weighted.txt
+    real_weight: true
+#   - id: cs-aarhus
+#     path: benchmark/dataset/formated/cs-aarhus.txt
+#   - id: human-microbiome
+#     path: benchmark/dataset/formated/human-microbiome.txt
+  - id: pierre-auger
+    path: benchmark/dataset/formated/pierre-auger.weighted.txt
+    real_weight: true
+#   - id: bn-fly-drosophila
+#     path: benchmark/dataset/formated/bn-fly-drosophila.txt
+#   - id: drosophila-genetic
+#     path: benchmark/dataset/formated/drosophila-genetic.txt
+#   - id: dblp-multigraph
+#     path: benchmark/dataset/formated/dblp-multigraph.txt
+#   - id: celegans-connectome
+#     path: benchmark/dataset/formated/celegans-connectome.txt
+#   - id: college-msg
+#     path: benchmark/dataset/formated/college-msg.txt
   - id: arxiv-netscience
-    path: benchmark/dataset/formated/arxiv-netscience.txt
-  # - id: drosophila-genetic
-    # path: benchmark/dataset/formated/drosophila-genetic.txt
+    path: benchmark/dataset/formated/arxiv-netscience.weighted.txt
+    real_weight: true
+#   - id: email-eu-core-temporal
+#     path: benchmark/dataset/formated/email-eu-core-temporal.txt
+#   - id: sx-mathoverflow
+#     path: benchmark/dataset/formated/sx-mathoverflow.txt
+#   - id: sx-askubuntu
+#     path: benchmark/dataset/formated/sx-askubuntu.txt
+#   - id: lazega-law-firm
+#     path: benchmark/dataset/formated/lazega-law-firm.txt
+#   - id: eu-air-transportation
+#     path: benchmark/dataset/formated/eu-air-transportation.txt
+#   - id: sx-superuser
+#     path: benchmark/dataset/formated/sx-superuser.txt

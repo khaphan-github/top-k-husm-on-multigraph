@@ -27,6 +27,21 @@ def edge_weights(pair_types: dict, wdist: str, seed: int = SEED) -> np.ndarray:
                      for pair in sorted(pair_types) for t in sorted(pair_types[pair])])
 
 
+def real_weights(path: Path) -> np.ndarray:
+    """One weight per (vertex pair, type): the heaviest one written in the file."""
+    best: dict[tuple, float] = {}
+    for line in path.read_text().splitlines():
+        if not line.strip():
+            continue
+        u, v, raw = line.split(None, 2)
+        for tok in raw.split(","):
+            t, w = tok.split(":")
+            key = (*sorted((int(u), int(v))), int(t))
+            if key[0] != key[1]:
+                best[key] = max(float(w), best.get(key, 0.0))
+    return np.array(list(best.values()))
+
+
 def plot_weights(datasets: Mapping[str, str], wdists: Sequence[str], out: Path,
                  theme: str | None = None, dpi: int = 300) -> Path:
     """Grid ``wdist x dataset``, saved as ``png/<name>.png`` and ``pdf/<name>.pdf``
@@ -35,11 +50,18 @@ def plot_weights(datasets: Mapping[str, str], wdists: Sequence[str], out: Path,
     color = next(iter(style.colors.values()))
     pairs = {ds: load_graph(Path(path), 1, SEED, "gaussian").pair_types
              for ds, path in datasets.items()}
+    # a file with "type:weight" edges is run with its own weights only
+    weighted = {ds for ds, path in datasets.items() if ":" in Path(path).read_text()}
     fig, axes = plt.subplots(len(wdists), len(pairs), squeeze=False,
                              figsize=(3.2 * len(pairs), 2.5 * len(wdists)))
     for row, wdist in enumerate(wdists):
         for col, (ds, pair_types) in enumerate(pairs.items()):
-            ax, w = axes[row][col], edge_weights(pair_types, wdist)
+            ax = axes[row][col]
+            if (ds in weighted) != (wdist == "real"):
+                ax.axis("off")
+                continue
+            w = (real_weights(Path(datasets[ds])) if wdist == "real"
+                 else edge_weights(pair_types, wdist))
             note = ""
             if wdist == "lognormal":   # linear axis shows the skew; cut the long tail at p99
                 top = np.percentile(w, 99)

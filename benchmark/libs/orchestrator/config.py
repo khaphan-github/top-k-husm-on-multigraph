@@ -76,6 +76,8 @@ def load(path: Path) -> Config:
     run = cfg.get("run") or {}
     defaults = cfg.get("parameters") or {}
     catalog = {d["id"]: d["path"] for d in cfg.get("datasets") or []}
+    # datasets with real_weight: true use the weights in their file instead of sweeping wdist
+    real = {d["id"] for d in cfg.get("datasets") or [] if d.get("real_weight")}
     if not catalog:
         raise SystemExit(f"error: no dataset in {path}")
 
@@ -105,6 +107,8 @@ def load(path: Path) -> Config:
             seen_ds[ds] = name
             axes = [_list(params.get(a, d)) for a, d in
                     zip(SWEEP, (["gaussian"], [10], [1], ["ivu"], [True], [True]))]
+            if ds in real:
+                axes[0] = ["real"]
             for wdist, K, mer, bound, inc, topk in itertools.product(*axes):
                 lane.cells.append(Cell(ds, catalog[ds], K, mer, bound, inc, topk, wdist))
         lanes.append(lane)

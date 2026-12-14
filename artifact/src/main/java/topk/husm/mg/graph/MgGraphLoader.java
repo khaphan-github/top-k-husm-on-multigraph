@@ -15,14 +15,15 @@ import java.util.Random;
  * Loads a MuGraM-style multigraph edge list as an undirected {@link MultiGraph}:
  *
  * <pre>
- *   src dst label1[,label2,...]
+ *   src dst label1[:weight1][,label2[:weight2],...]
  * </pre>
  *
  * One line = one vertex pair; every comma-separated label is one interaction of that
  * type. Self loops are dropped and pairs are stored as (min,max). The file carries no
- * vertex labels and no weights, so labels are synthesized ({@link VertexLabelMode}) and
- * weights are drawn per instance: log-normal(mu=3,sigma=1) or gaussian N(3,1) clipped
- * at 1e-3. {@link #build} then merges same-type edges of a pair into one edge carrying
+ * vertex labels, so labels are synthesized ({@link VertexLabelMode}). Weights are either
+ * drawn per instance (log-normal(mu=3,sigma=1) or gaussian N(3,1) clipped at 1e-3; any
+ * weight in the file is ignored) or, with {@code wdist=real}, taken from the file, where
+ * every instance must then carry a positive one. {@link #build} then merges same-type edges of a pair into one edge carrying
  * their largest weight, so the mined multigraph has at most one edge per (pair, type).
  * Degree-bucket labels still count the raw instances.
  */
@@ -42,10 +43,13 @@ public final class MgGraphLoader {
 
     /**
      * Parsed edge list: vertex count, per-vertex labels, and
-     * {@code (pair) -> (edge type) -> parallel-edge count}.
+     * {@code (pair) -> (edge type) -> parallel-edge count}, and the heaviest weight written
+     * in the file for each (pair, type); instances without a weight add nothing to it.
      */
     public record Loaded(int vertexCount, int[] vertexLabels,
-                         Map<PairKey, Map<Integer, Integer>> edgeTypeCounts) {
+                         Map<PairKey, Map<Integer, Integer>> edgeTypeCounts,
+                         Map<PairKey, Map<Integer, Double>> fileWeights,
+                         boolean everyEdgeWeighted) {
     }
 
     public static Loaded load(Path edgesFile, int labelCount,
@@ -57,6 +61,8 @@ public final class MgGraphLoader {
         int[] rawEndpointU = new int[rowCount];
         int[] rawEndpointV = new int[rowCount];
         int[][] rawEdgeTypes = new int[rowCount][];
+        double[][] rawWeights = new double[rowCount][]; // NaN where the file has none
+        boolean everyEdgeWeighted = true;
         int vertexCount = 0;
         for (int row = 0; row < rowCount; row++) {
             String[] tokens = edgeLines.get(row).split("\\s+", 3);
@@ -69,9 +75,23 @@ public final class MgGraphLoader {
             int endpointV = Integer.parseInt(tokens[1]);
             String[] typeTokens = tokens[2].split(",");
             int[] edgeTypes = new int[typeTokens.length];
+            double[] weights = new double[typeTokens.length];
             for (int index = 0; index < typeTokens.length; index++) {
-                edgeTypes[index] = Integer.parseInt(typeTokens[index].strip());
+                String token = typeTokens[index].strip();
+                int colon = token.indexOf(':');
+                edgeTypes[index] = Integer.parseInt(colon < 0 ? token : token.substring(0, colon));
+                if (colon < 0) {
+                    weights[index] = Double.NaN;
+                    everyEdgeWeighted = false;
+                } else {
+                    weights[index] = Double.parseDouble(token.substring(colon + 1));
+                    if (!(weights[index] > 0) || Double.isInfinite(weights[index])) {
+                        throw new IOException(edgesFile + ":" + (row + 1)
+                                + ": weight must be positive and finite, got '" + token + "'");
+                    }
+                }
             }
+            rawWeights[row] = weights;
             rawEndpointU[row] = endpointU;
             rawEndpointV[row] = endpointV;
             rawEdgeTypes[row] = edgeTypes;
@@ -81,6 +101,7 @@ public final class MgGraphLoader {
         // undirected merge (low=min, high=max), drop self loops, then multi-degree over raw endpoints
         int[] multiDegree = new int[vertexCount];
         Map<Long, Map<Integer, Integer>> typesByPair = new HashMap<>();
+        Map<PairKey, Map<Integer, Double>> fileWeights = new HashMap<>();
         for (int row = 0; row < rowCount; row++) {
             int lowEndpoint = Math.min(rawEndpointU[row], rawEndpointV[row]);
             int highEndpoint = Math.max(rawEndpointU[row], rawEndpointV[row]);
@@ -89,7 +110,13 @@ public final class MgGraphLoader {
             }
             Map<Integer, Integer> typeCounts = typesByPair.computeIfAbsent(
                     pairKey(lowEndpoint, highEndpoint), key -> new HashMap<>());
-            for (int type : rawEdgeTypes[row]) {
+            for (int index = 0; index < rawEdgeTypes[row].length; index++) {
+                int type = rawEdgeTypes[row][index];
+                double weight = rawWeights[row][index];
+                if (!Double.isNaN(weight)) {
+                    fileWeights.computeIfAbsent(new PairKey(lowEndpoint, highEndpoint),
+                            key -> new HashMap<>()).merge(type, weight, Math::max);
+                }
                 typeCounts.merge(type, 1, Integer::sum);
                 multiDegree[lowEndpoint]++;
                 multiDegree[highEndpoint]++;
@@ -121,7 +148,8 @@ public final class MgGraphLoader {
             int endpointY = (int) (entry.getKey() & 0xffffffffL);
             edgeTypeCounts.put(new PairKey(endpointX, endpointY), entry.getValue());
         }
-        return new Loaded(vertexCount, vertexLabels, edgeTypeCounts);
+        return new Loaded(vertexCount, vertexLabels, edgeTypeCounts, fileWeights,
+                everyEdgeWeighted);
     }
 
     /** Uniform random labels over {@code [0, labelCount)}, independent of structure. */
@@ -176,6 +204,10 @@ public final class MgGraphLoader {
                                    String weightDistribution,
                                    VertexLabelMode labelMode) throws IOException {
         Loaded loaded = load(edgesFile, labelCount, labelMode, seed);
+        boolean realWeights = weightDistribution.equals("real");
+        if (realWeights && !loaded.everyEdgeWeighted()) {
+            throw new IOException(edgesFile + ": wdist=real needs 'type:weight' on every edge");
+        }
         Random random = new Random(seed);
         Map<MultiGraph.EdgeKey, double[]> edges = new HashMap<>();
         // sorted iteration keeps the weight draw reproducible
@@ -194,9 +226,10 @@ public final class MgGraphLoader {
                 // "c,c" between a and b is a single edge of type c. Every instance still
                 // draws its weight, so the random stream does not depend on the merge, and
                 // the edge keeps the heaviest instance weight (the external utility of type c).
-                double heaviest = Arrays.stream(
-                        drawWeights(random, weightDistribution, instanceCount))
-                        .max().getAsDouble();
+                double heaviest = realWeights
+                        ? loaded.fileWeights().get(entry.getKey()).get(type)
+                        : Arrays.stream(drawWeights(random, weightDistribution, instanceCount))
+                                .max().getAsDouble();
                 edges.put(new MultiGraph.EdgeKey(entry.getKey().endpointX(),
                                 entry.getKey().endpointY(), type),
                         new double[] {heaviest});
