@@ -8,6 +8,7 @@ benchmark_packages:
   - util-linux              # flock (log lock) + setsid (detached campaign)
   - python3                 # benchmark/libs/orchestrator/config.py
   - python3-yaml            # PyYAML used by config.py
+  - python3-openpyxl        # grid.xlsx written at start
   - tmux                    # watch long campaigns without dropping the SSH session
 
 # Java major version the jar is built for; the playbook asserts it on the host.

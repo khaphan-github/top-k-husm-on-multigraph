@@ -31,6 +31,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import benchmark.libs.orchestrator.config as config
+import benchmark.libs.orchestrator.grid as grid
 from benchmark.libs.orchestrator.store import TERMINAL, Run, now
 
 DEFAULT_CONFIG = "benchmark/conf/thesis-real-weight.yaml"
@@ -144,6 +145,13 @@ def plot_loop(cfg_path: str, run: Run, every_min: float, finished: threading.Eve
     subprocess.run(cmd, stdout=log, stderr=log)
 
 
+def write_grid(cfg: config.Config, run: Run) -> None:
+    try:
+        print(f"parameter grid: {grid.write(cfg, run.dir / 'grid' / 'grid.xlsx', run.id)}", flush=True)
+    except Exception as err:   # e.g. openpyxl missing: never a reason not to benchmark
+        print(f"warning: parameter grid not written: {err}", flush=True)
+
+
 def serve(cfg: config.Config, run: Run, cfg_path: str) -> int:
     """Foreground orchestrator: runs every lane to the end (or until stopped)."""
     stop, procs = threading.Event(), set()
@@ -164,6 +172,7 @@ def serve(cfg: config.Config, run: Run, cfg_path: str) -> int:
     todo = sum(run.status(c.id) not in TERMINAL for lane in cfg.lanes for c in lane.cells)
     print(f"run {run.id}: {total} cells, {total - todo} finished, {todo} to run, "
           f"lanes: {', '.join(f'{l.name}[cpus={l.cpus or 'all'}]' for l in cfg.lanes)}", flush=True)
+    write_grid(cfg, run)
     finished = threading.Event()
     plotter = None
     if (every := cfg.run.get("plot_every_min", 15)):
@@ -251,6 +260,7 @@ def cmd_start(args) -> int:
                       "--resume", run.id], stdout=log, stderr=log, stdin=subprocess.DEVNULL,
                      start_new_session=True)
     print(f"run {run.id} started in background ({'resumed' if resume else 'new'})")
+    print(f"  grid: {run.dir}/grid/grid.xlsx")
     print(f"  dir : {run.dir}\n  logs: {run.logs}/<lane>.log\n  stop: ./benchmark/cli/stop_benchmark.sh")
     return 0
 

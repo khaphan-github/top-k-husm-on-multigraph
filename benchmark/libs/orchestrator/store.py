@@ -2,6 +2,7 @@
 
     <output_root>/<run_id>/
         config.yaml  meta.json  bench.pid  runs.csv
+        grid/grid.xlsx            the parameter grid, written at start
         cells/<cell_id>.json      written atomically when a cell ends
         logs/<lane>.log           one log per lane (no interleaving)
 

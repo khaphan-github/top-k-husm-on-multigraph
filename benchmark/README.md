@@ -30,6 +30,7 @@ Kết quả: `benchmark/results/<run_id>/`, `run_id` = `<giờ>-<name>-<git sha>
 
 | File | Nội dung |
 |---|---|
+| `grid/grid.xlsx` | lưới tham số, ghi khi start (tạo tay: `python3 -m benchmark.libs.orchestrator.grid <RUN_ID hoặc config>`) |
 | `runs.csv` | bảng kết quả mọi cell |
 | `plots/png/`, `plots/pdf/` | biểu đồ (tự vẽ mỗi `plot_every_min` phút và khi kết thúc) |
 | `logs/<lane>.log` | log từng lane (`plots.log`: log vẽ) |
