@@ -1,0 +1,2 @@
+0 chemical
+1 gap_junction

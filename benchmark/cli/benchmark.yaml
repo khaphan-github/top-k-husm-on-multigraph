@@ -20,26 +20,38 @@ run:
 # cpus (taskset list, "" = unpinned) must not overlap. `parameters` overrides the global ones.
 # Omit `lanes` to run every dataset sequentially in one unpinned lane.
 lanes:
-  - name: full-k            # K theo `parameters` global; dataset nhỏ chạy trước
+  - name: thesis-new        # 2 bộ tĩnh, trọng số thật, thay college-msg và sx-mathoverflow
     cpus: "0"
     heap: 4g
+    datasets: [string-mpneumoniae, arxiv-netscience]
+# --- cấu hình lane cũ (tắt) ---
+#   - name: full-k            # K theo `parameters` global; dataset nhỏ chạy trước
+#     cpus: "0"
+#     heap: 4g
 #     datasets: [padgett-florence, london-transport, cs-aarhus, human-microbiome,
 #                pierre-auger, bn-fly-drosophila, drosophila-genetic, dblp-multigraph]
-    datasets: [london-transport, pierre-auger]
+#     datasets: [london-transport, pierre-auger, celegans-cook2019, berlin-transport, string-mpneumoniae]
 #   - name: low-k-2g
 #     cpus: "2"
 #     heap: 2g
 #     datasets: [celegans-connectome, college-msg]
 #     parameters:
 #       K: [10, 50, 100, 250, 500]            # eu: K=40 đã timeout ở mer=3 (lognormal)
-  - name: low-k-4g          # nhiều seed vector / nhiều đỉnh nên cần heap lớn hơn
-    cpus: "3"
-    heap: 4g
+#   - name: dense-trade       # đồ thị có hub: chỉ chạy nổi khi K nhỏ và giới hạn cỡ pattern
+#     cpus: "2"
+#     heap: 2g
+#     datasets: [baci-hs22, fao-trade]
+#     parameters:
+#       K: [10]
+#       max_m: [3]                           # tối đa 3 cạnh-loại mỗi pattern; K=100 đã quá 40s ở max_m=3
+#   - name: low-k-4g          # nhiều seed vector / nhiều đỉnh nên cần heap lớn hơn
+#     cpus: "3"
+#     heap: 4g
 #     datasets: [arxiv-netscience, email-eu-core-temporal, sx-mathoverflow, sx-askubuntu,
 #                lazega-law-firm, eu-air-transportation, sx-superuser]   # 3 tập cuối timeout trong pilot, chạy sau cùng
-    datasets: [arxiv-netscience]
-    parameters:
-      K: [10, 50, 100, 250, 500]           # ivu, eu ở mer>=3 timeout cả khi K=10
+#     datasets: [arxiv-netscience]
+#     parameters:
+#       K: [10, 50, 100, 250, 500]           # ivu, eu ở mer>=3 timeout cả khi K=10
 
 parameters:
   K: [100, 250, 500, 270, 1000]
@@ -97,3 +109,19 @@ datasets:
 #     path: benchmark/dataset/formated/eu-air-transportation.txt
 #   - id: sx-superuser
 #     path: benchmark/dataset/formated/sx-superuser.txt
+# Nguồn ngoài: benchmark/dataset/converter/external_weighted_converter.py (URL, giấy phép, quy tắc lọc).
+  - id: celegans-cook2019
+    path: benchmark/dataset/formated/celegans-cook2019.weighted.txt
+    real_weight: true
+  - id: berlin-transport
+    path: benchmark/dataset/formated/berlin-transport.weighted.txt
+    real_weight: true
+  - id: string-mpneumoniae
+    path: benchmark/dataset/formated/string-mpneumoniae.weighted.txt
+    real_weight: true
+  - id: baci-hs22
+    path: benchmark/dataset/formated/baci-hs22.weighted.txt
+    real_weight: true
+  - id: fao-trade
+    path: benchmark/dataset/formated/fao-trade.weighted.txt
+    real_weight: true

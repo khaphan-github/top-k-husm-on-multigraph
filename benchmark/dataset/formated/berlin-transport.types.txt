@@ -1,0 +1,5 @@
+0 bus
+1 ferry
+2 rail
+3 subway
+4 tram

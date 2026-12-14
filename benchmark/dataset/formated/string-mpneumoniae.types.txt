@@ -1,0 +1,7 @@
+0 coexpression
+1 cooccurence
+2 database
+3 experimental
+4 fusion
+5 neighborhood
+6 textmining

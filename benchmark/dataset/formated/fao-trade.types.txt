@@ -1,0 +1,15 @@
+0 Beverages,_distilled_alcoholic
+1 Cake,_soybeans
+2 Cheese,_whole_cow_milk
+3 Cigarettes
+4 Cotton_lint
+5 Crude_materials
+6 Food_prep_nes
+7 Maize
+8 Meat,_cattle,_boneless_(beef_&_veal)
+9 Oil,_palm
+10 Pastry
+11 Rubber_natural_dry
+12 Soybeans
+13 Wheat
+14 Wine

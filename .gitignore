@@ -9,3 +9,7 @@ benchmark/results/*
 
 # secrets (Telegram bot token)
 benchmark/.env
+
+# raw downloads too large for git (URLs: benchmark/dataset/converter/external_weighted_converter.py)
+benchmark/dataset/raw_data/baci-hs22/*.zip
+benchmark/dataset/raw_data/kujala-transport/*.zip
