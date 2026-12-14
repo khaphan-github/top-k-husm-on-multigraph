@@ -22,6 +22,7 @@ benchmark_dirs:
   - "{{ benchmark_project_root }}/artifact/target"
   - "{{ benchmark_project_root }}/benchmark/dataset/formated"
   - "{{ benchmark_project_root }}/benchmark/cli"
+  - "{{ benchmark_project_root }}/benchmark/conf"
   - "{{ benchmark_project_root }}/benchmark/libs"
   - "{{ benchmark_project_root }}/benchmark/results/logs"
 
@@ -46,11 +47,13 @@ benchmark_push:
     delete: true # drop jars left over from an older build
   - src: benchmark/cli/
     dest: benchmark/cli/
+  - src: benchmark/conf/
+    dest: benchmark/conf/
   - src: benchmark/libs/
     dest: benchmark/libs/
   - src: benchmark/dataset/formated/
     dest: benchmark/dataset/formated/
 
-# Extra JVM options for the campaign. Empty = use `run.heap` in benchmark.yaml.
+# Extra JVM options for the campaign. Empty = use `run.heap` in the benchmark config.
 # The jar runs with BENCH_SKIP_BUILD=1, so it is never rebuilt on the VPS.
 benchmark_java_opts: ""

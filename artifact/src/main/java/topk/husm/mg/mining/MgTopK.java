@@ -10,7 +10,7 @@ import java.util.PriorityQueue;
  * threshold) plus the retained candidate patterns. With Top-K disabled the threshold is just
  * {@code minUtil}.
  */
-final class MgTopK {
+public final class MgTopK {
 
     /** Retained entries are compacted once they exceed {@code 4*k + 64}. */
     private static final int COMPACT_FACTOR = 4;

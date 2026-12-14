@@ -3,7 +3,7 @@
     python3 benchmark/dataset/converter/external_weighted_converter.py            # all available
     python3 benchmark/dataset/converter/external_weighted_converter.py --only baci-hs22 --top 50
 
-Output lines are ``u v type:weight[,type:weight...]`` (``real_weight: true`` in benchmark.yaml)
+Output lines are ``u v type:weight[,type:weight...]`` (``real_weight: true`` in the benchmark config)
 plus ``<id>.types.txt`` naming the type ids. Shared rules:
 
 * records of one directed (u, v, type) are summed; the two directions then keep the larger;

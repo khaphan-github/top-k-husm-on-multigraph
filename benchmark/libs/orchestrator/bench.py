@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Multigraph benchmark orchestrator (driven by run_benchmark.sh / stop_benchmark.sh).
 
-    bench.py start [--resume [RUN_ID]]   new run, or continue the unfinished cells of one
-    bench.py status [RUN_ID]             progress per lane
-    bench.py stop [RUN_ID]               stop the live run(s)
+    bench.py start [CONFIG] [--resume [RUN_ID]]   new run, or continue the unfinished cells of one
+    bench.py status [RUN_ID]                      progress per lane
+    bench.py stop [RUN_ID]                        stop the live run(s)
+
+CONFIG is a yaml path or a file name in benchmark/conf. `--resume` alone continues the
+latest run with the config saved in it; `CONFIG --resume` continues the latest run of
+that config and reads the file again.
 
 Every start creates (or reuses, with --resume) a run directory under
 `run.output_root`, see store.py. Lanes run in parallel, cells of a lane in order.
@@ -29,9 +33,9 @@ from pathlib import Path
 import benchmark.libs.orchestrator.config as config
 from benchmark.libs.orchestrator.store import TERMINAL, Run, now
 
-DEFAULT_CONFIG = "benchmark/cli/benchmark.yaml"
+DEFAULT_CONFIG = "benchmark/conf/thesis-real-weight.yaml"
 # yaml key -> JVM flag, for the options that are not swept
-FLAGS = {"nlabels": "--nlabels", "label_mode": "--label-mode",
+FLAGS = {"label_mode": "--label-mode",
          "max_m": "--max-m", "max_v": "--max-v", "min_util": "--min-util",
          "mem_logger_ms": "--mem-logger-ms", "log_level": "--log-level", "profile": "--profile"}
 
@@ -58,7 +62,7 @@ class Worker:
         cmd += ["java", *shlex.split(opts), "-cp", r["jar"], r.get("main", "topk.husm.mg.cli.MgBenchOne"),
                 cell.dataset, "--edges-file", cell.path, "--K", str(cell.K), "--mer", str(cell.mer),
                 "--use-bound", cell.bound, "--incremental-domains", fmt(cell.inc),
-                "--enable-top-k", fmt(cell.topk), "--wdist", cell.wdist]
+                "--enable-top-k", fmt(cell.topk), "--wdist", cell.wdist, "--nlabels", str(cell.nlabels)]
         for key, flag in FLAGS.items():
             value = p.get(key, r.get(key))
             if isinstance(value, list):   # a swept-looking list: the first value wins
@@ -113,7 +117,7 @@ class Worker:
                     return
                 if self.run.status(cell.id) in TERMINAL:
                     continue
-                base = {"dataset": cell.dataset, "wdist": cell.wdist}
+                base = {"dataset": cell.dataset, "wdist": cell.wdist, "nlabels": cell.nlabels}
                 if (blocker := self.blocker(cell)):
                     print(f"[{self.lane.name}] skipped {cell.id}: {blocker.id} timed out")
                     self.run.write(cell.id, self.lane.name, "skipped", base)
@@ -184,7 +188,9 @@ def serve(cfg: config.Config, run: Run, cfg_path: str) -> int:
 
 def record_start(config_path: str, run: Run) -> None:
     """Snapshot the config and keep the provenance of the run in meta.json."""
-    shutil.copyfile(config_path, run.dir / "config.yaml")
+    snapshot = run.dir / "config.yaml"
+    if not (snapshot.exists() and os.path.samefile(config_path, snapshot)):
+        shutil.copyfile(config_path, snapshot)
     meta_file = run.dir / "meta.json"
     meta = json.loads(meta_file.read_text()) if meta_file.exists() else {
         "run_id": run.id, "created_utc": now(), "host": f"{platform.platform()} / {os.cpu_count()} cpus",
@@ -195,20 +201,53 @@ def record_start(config_path: str, run: Run) -> None:
     meta_file.write_text(json.dumps(meta, indent=2))
 
 
-def cmd_start(args) -> int:
-    cfg = config.load(Path(args.config))
+def default_config() -> Path:
+    return config.resolve(os.environ.get("CONFIG") or DEFAULT_CONFIG)
+
+
+def prepare(args) -> tuple[config.Config, Path, Path, Run | None]:
+    """(config, its file, output root, run to resume or None) for `start`."""
+    spec = args.conf or args.config or os.environ.get("CONFIG")
+    path = config.resolve(spec) if spec else default_config()
+    cfg = config.load(path)
     root = Path(cfg.run.get("output_root", "benchmark/results"))
-    root.mkdir(parents=True, exist_ok=True)
-    resume = args.resume is not None or cfg.run.get("mode") == "resume"
-    run = Run.find(root, args.resume or cfg.run.get("run_id") or None) if resume else Run.create(root)
-    if run.pid():
+    if args.resume is None and cfg.run.get("mode") != "resume":
+        return cfg, path, root, None
+    run_id = args.resume or cfg.run.get("run_id") or None
+    if run_id and not Run.all(root):
+        raise SystemExit(f"error: no run in {root}")
+    run = Run.find(root, run_id, cfg.name if spec else "")
+    snapshot = run.dir / "config.yaml"
+    if snapshot.exists():
+        saved = config.load(snapshot)
+        if not spec:
+            cfg, path = saved, snapshot
+        elif saved.name and saved.name != cfg.name:
+            raise SystemExit(f"error: run {run.id} belongs to '{saved.name}', not '{cfg.name}'")
+    return cfg, path, root, run
+
+
+def cmd_start(args) -> int:
+    cfg, path, root, run = prepare(args)
+    if run and run.pid():
         raise SystemExit(f"error: run {run.id} is already running (pid {run.pid()})")
+    if args.check:
+        total = sum(len(lane.cells) for lane in cfg.lanes)
+        print(f"config {path} ({cfg.name or 'unnamed'}): {total} cells, "
+              + ", ".join(f"{l.name}[cpus={l.cpus or 'all'}]={len(l.cells)}" for l in cfg.lanes)
+              + (f"; resume {run.id}" if run else "; new run"))
+        for other in (r for r in Run.all(root) if r.pid()):
+            print(f"warning: run {other.id} is running; shared CPU or memory distorts timings")
+        return 0
+    resume = run is not None
+    root.mkdir(parents=True, exist_ok=True)
+    run = run or Run.create(root, cfg.name)
 
     if args.foreground:
-        record_start(args.config, run)
-        return serve(cfg, run, args.config)
+        record_start(str(path), run)
+        return serve(cfg, run, str(path))
     log = (run.logs / "orchestrator.log").open("a")
-    subprocess.Popen([sys.executable, "-m", __spec__.name, "--config", args.config, "start", "--foreground",
+    subprocess.Popen([sys.executable, "-m", __spec__.name, "--config", str(path), "start", "--foreground",
                       "--resume", run.id], stdout=log, stderr=log, stdin=subprocess.DEVNULL,
                      start_new_session=True)
     print(f"run {run.id} started in background ({'resumed' if resume else 'new'})")
@@ -217,19 +256,27 @@ def cmd_start(args) -> int:
 
 
 def output_root(args) -> Path:
-    return Path(config.load(Path(args.config)).run.get("output_root", "benchmark/results"))
+    path = config.resolve(args.config) if args.config else default_config()
+    return Path(config.load(path).run.get("output_root", "benchmark/results"))
 
 
 def cmd_status(args) -> int:
-    cfg = config.load(Path(args.config))
-    run = Run.find(output_root(args), args.run_id)
-    state = f"running (pid {run.pid()})" if run.pid() else "not running"
-    print(f"run {run.id}: {state}")
-    done = {r["cell"]: r["status"] for r in run.records()}
-    for lane in cfg.lanes:
-        counts = Counter(done.get(c.id, "pending") for c in lane.cells)
-        print(f"  {lane.name:<12} cpus={lane.cpus or 'all':<6} "
-              + " ".join(f"{s}={n}" for s, n in sorted(counts.items())))
+    """The run asked for, else every live run, else the latest one."""
+    root = output_root(args)
+    if args.run_id:
+        runs = [Run.find(root, args.run_id)]
+    else:
+        runs = [r for r in Run.all(root) if r.pid()] or [Run.find(root)]
+    for run in runs:
+        snapshot = run.dir / "config.yaml"
+        cfg = config.load(snapshot if snapshot.exists() else default_config())
+        state = f"running (pid {run.pid()})" if run.pid() else "not running"
+        print(f"run {run.id}: {state}")
+        done = {r["cell"]: r["status"] for r in run.records()}
+        for lane in cfg.lanes:
+            counts = Counter(done.get(c.id, "pending") for c in lane.cells)
+            print(f"  {lane.name:<12} cpus={lane.cpus or 'all':<6} "
+                  + " ".join(f"{s}={n}" for s, n in sorted(counts.items())))
     return 0
 
 
@@ -253,9 +300,11 @@ def cmd_stop(args) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--config", default=os.environ.get("CONFIG", DEFAULT_CONFIG))
+    ap.add_argument("--config", help=f"yaml path or name in benchmark/conf (env CONFIG; default {DEFAULT_CONFIG})")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("start")
+    p.add_argument("conf", nargs="?", metavar="CONFIG", help="yaml path or name in benchmark/conf")
+    p.add_argument("--check", action="store_true", help="only load the config and report its cells")
     p.add_argument("--resume", nargs="?", const="", metavar="RUN_ID",
                    help="continue a run (default: the latest) instead of creating a new one")
     p.add_argument("--foreground", action="store_true", help=argparse.SUPPRESS)

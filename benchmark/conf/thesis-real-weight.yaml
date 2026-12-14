@@ -1,3 +1,5 @@
+# Chạy: ./benchmark/cli/run_benchmark.sh thesis-real-weight   (config mặc định)
+name: thesis-real-weight      # nằm trong tên thư mục run: <giờ>-<name>-<git sha>
 version: 2
 
 run:
@@ -56,7 +58,7 @@ lanes:
 parameters:
   K: [100, 250, 500, 270, 1000]
   mer: [1,2,3,4]                 # pilot: mer=4 timeout ngay ở K=10 trên college-msg
-  nlabels: [20]
+  nlabels: [5, 10, 20, 50]                  # list, hoặc range gồm cả hai đầu: {from: 5, to: 50, step: 5}; biểu đồ tách theo từng giá trị
   label_mode: [random]
   wdist: [gaussian, lognormal]   # swept; each one gets its own set of plots
   ieu_bound: [ivu, eu, tub]

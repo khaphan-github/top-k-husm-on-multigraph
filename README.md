@@ -255,14 +255,14 @@ jq -s -r '(.[0]|keys_unsorted) as $h
     (.[] | [.[ $h[] ]] | @csv)' "$OUT/runs.jsonl" > "$OUT/runs.csv"
 ```
 
-### 5.4. Chạy full campaign bằng runner (matrix từ `benchmark.yaml`)
+### 5.4. Chạy full campaign bằng runner (matrix từ `benchmark/conf/*.yaml`)
 
 Khi cần chạy cả ma trận, resume, timeout, pin core và log tập trung thì dùng runner —
 nó gọi đúng các lệnh `java` ở trên:
 
 ```bash
-# sửa benchmark/cli/benchmark.yaml: run.output_root, lanes, parameters, heap...
-./benchmark/cli/run_benchmark.sh        # build + chạy nền (setsid/nohup)
+# sửa benchmark/conf/<name>.yaml: run.output_root, lanes, parameters, heap...
+./benchmark/cli/run_benchmark.sh <name> # build + chạy nền (setsid/nohup)
 ./benchmark/cli/stop_benchmark.sh       # dừng, chạy lại để resume
 tail -f benchmark/results/<output_dir>/logs/benchmark.log
 ```

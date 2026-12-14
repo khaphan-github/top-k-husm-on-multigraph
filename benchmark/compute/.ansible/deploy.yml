@@ -88,6 +88,7 @@
       loop:
         - artifact
         - benchmark/cli
+        - benchmark/conf
         - benchmark/dataset
       when:
         - benchmark_clean_deploy | bool

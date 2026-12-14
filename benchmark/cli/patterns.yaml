@@ -1,0 +1,25 @@
+# Config for ./benchmark/cli/dump_patterns.sh (run without a dataset).
+# dataset, K, mer and nlabels accept one value or a list; every combination is run.
+# K, mer and nlabels also accept an inclusive range: {from: 5, to: 50, step: 5}
+# null = leave the miner's default.
+
+run:
+  heap: 4g              # -Xmx
+  timeout_sec: 900      # per combination
+  view: true            # also draw the PNG
+  top: 10               # patterns drawn per PNG
+  min_edges: 1          # draw only patterns with at least this many edges (JSON keeps all)
+  out_dir: benchmark/results/patterns/
+
+parameters:
+  dataset: [dblp-multigraph]   # file stem in benchmark/dataset/formated/
+  K: 10
+  mer: [3, 4]
+  nlabels: 20
+  label_mode: random    # random | degree
+  wdist: null           # null = real weights if <dataset>.weighted.txt exists, else gaussian
+  seed: 42
+  use_bound: ceu        # ivu | eu | ceu | tub
+  min_util: null
+  max_m: null           # cap on total edge multiplicity of a pattern
+  max_v: null           # cap on pattern vertices

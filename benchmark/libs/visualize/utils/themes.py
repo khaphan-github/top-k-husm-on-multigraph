@@ -1,4 +1,4 @@
-"""Plot themes, selected by ``run.plot_theme`` in benchmark.yaml or ``--theme``.
+"""Plot themes, selected by ``run.plot_theme`` in the benchmark config or ``--theme``.
 
 Colors are tied to the bound NAME, so a figure that omits a bound does not repaint the
 others. Each set keeps every pair apart for color-blind readers (protan/deutan).

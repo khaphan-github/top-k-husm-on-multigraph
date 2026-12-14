@@ -1,4 +1,4 @@
-"""benchmark.yaml -> lanes of cells.
+"""benchmark/conf/<name>.yaml -> lanes of cells.
 
 A *lane* is a sequential queue of cells with its own CPU set, heap and
 parameter overrides. Lanes run in parallel; the cells of a lane run one after
@@ -9,12 +9,14 @@ another. A dataset belongs to exactly one lane, so the timeout cut-off (see
 from __future__ import annotations
 
 import itertools
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
 
-SWEEP = ("wdist", "K", "mer", "ieu_bound", "incremental_domains", "enable_top_k")
+CONF_DIR = Path("benchmark/conf")
+SWEEP = ("wdist", "K", "mer", "ieu_bound", "incremental_domains", "enable_top_k", "nlabels")
 
 
 @dataclass(frozen=True)
@@ -27,18 +29,21 @@ class Cell:
     inc: bool
     topk: bool
     wdist: str = "gaussian"
+    nlabels: int = 20
 
     @property
     def id(self) -> str:
         suffix = "" if self.topk else ".notopk"
         if self.wdist != "gaussian":   # gaussian keeps the old ids, so old runs stay resumable
             suffix += f".{self.wdist}"
+        if self.nlabels != 20:         # same rule: 20 labels keeps the old ids
+            suffix += f".L{self.nlabels}"
         return f"{self.dataset}.K{self.K}.mer{self.mer}.{self.bound}.inc{str(self.inc).lower()}{suffix}"
 
     @property
     def group(self) -> tuple:
         """Cells of one group differ only in K and mer (timeout cut-off scope)."""
-        return (self.dataset, self.wdist, self.bound, self.inc, self.topk)
+        return (self.dataset, self.wdist, self.nlabels, self.bound, self.inc, self.topk)
 
 
 @dataclass
@@ -55,10 +60,33 @@ class Lane:
 class Config:
     run: dict
     lanes: list[Lane]
+    name: str = ""
 
 
-def _list(value) -> list:
-    return value if isinstance(value, list) else [value]
+def resolve(spec: str) -> Path:
+    """A config file path, or the name of a file in benchmark/conf (`.yaml` optional)."""
+    for path in (Path(spec), CONF_DIR / spec, CONF_DIR / f"{spec}.yaml"):
+        if path.is_file():
+            return path
+    known = ", ".join(sorted(p.stem for p in CONF_DIR.glob("*.yaml")))
+    raise SystemExit(f"error: config not found: {spec} (in {CONF_DIR}: {known})")
+
+
+def values(spec) -> list:
+    """A scalar, a list, or an inclusive integer range `{from: 5, to: 50, step: 5}`;
+    list items may be ranges too. Duplicates are dropped, order is kept."""
+    out: list = []
+    for item in spec if isinstance(spec, list) else [spec]:
+        if not isinstance(item, dict):
+            out.append(item)
+            continue
+        if set(item) - {"from", "to", "step"} or not {"from", "to"} <= set(item):
+            raise SystemExit(f"error: a range is {{from, to, step}}, got {item}")
+        lo, hi, step = item["from"], item["to"], item.get("step", 1)
+        if not all(isinstance(v, int) for v in (lo, hi, step)) or step < 1 or lo > hi:
+            raise SystemExit(f"error: range needs integers with from <= to and step >= 1, got {item}")
+        out.extend(range(lo, hi + 1, step))
+    return list(dict.fromkeys(out))
 
 
 def _cpu_set(spec: str) -> set[int]:
@@ -73,6 +101,9 @@ def load(path: Path) -> Config:
     if not path.is_file():
         raise SystemExit(f"error: config not found: {path}")
     cfg = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    title = str(cfg.get("name") or "")
+    if title and not re.fullmatch(r"[A-Za-z0-9._-]+", title):
+        raise SystemExit(f"error: name may only use letters, digits, '.', '_', '-': {title!r}")
     run = cfg.get("run") or {}
     defaults = cfg.get("parameters") or {}
     catalog = {d["id"]: d["path"] for d in cfg.get("datasets") or []}
@@ -105,11 +136,11 @@ def load(path: Path) -> Config:
             if not Path(catalog[ds]).is_file():
                 raise SystemExit(f"error: dataset file not found: {catalog[ds]}")
             seen_ds[ds] = name
-            axes = [_list(params.get(a, d)) for a, d in
-                    zip(SWEEP, (["gaussian"], [10], [1], ["ivu"], [True], [True]))]
+            axes = [values(params.get(a, d)) for a, d in
+                    zip(SWEEP, (["gaussian"], [10], [1], ["ivu"], [True], [True], [20]))]
             if ds in real:
                 axes[0] = ["real"]
-            for wdist, K, mer, bound, inc, topk in itertools.product(*axes):
-                lane.cells.append(Cell(ds, catalog[ds], K, mer, bound, inc, topk, wdist))
+            for wdist, K, mer, bound, inc, topk, nlabels in itertools.product(*axes):
+                lane.cells.append(Cell(ds, catalog[ds], K, mer, bound, inc, topk, wdist, nlabels))
         lanes.append(lane)
-    return Config(run, lanes)
+    return Config(run, lanes, title)

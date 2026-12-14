@@ -1,0 +1,49 @@
+# Case study: mạng thương mại có trọng số thật, đồ thị có hub nên phải giới hạn cỡ pattern.
+#   ./benchmark/cli/run_benchmark.sh paper-case-study
+# Phải ghi max_m trong bài. Pattern để minh hoạ lấy bằng benchmark/cli/dump_patterns.sh.
+name: paper-case-study
+version: 2
+
+run:
+  jar: artifact/target/top-k-husm-mg-1.4.0-SNAPSHOT.jar
+  main: topk.husm.mg.cli.MgBenchOne
+  output_root: benchmark/results   # each start creates <output_root>/<run_id>/
+  mode: new                        # new = fresh run id | resume = continue unfinished cells
+  run_id: ""                       # with mode: resume, "" = latest run
+  plot_every_min: 2              # redraw plots while running (and once at the end); 0 = off
+  plot_theme: paper                # bar: paper | slides | ocean | mono ; line: paper-line | slides-line | mono-line | dark-line
+  warmup: 1
+  repeats: 5
+  timeout_sec: 900                 # budget for ONE mining run (a cell = warmup+repeats runs)
+  heap: 2g                         # default -Xmx per JVM, a lane can override it
+  young: 128m                      # -Xmn, fixed young gen so sampled peak heap has less garbage; a lane can override; "" = JVM decides
+  log_level: ""                    # off | error | warn | info | debug | trace ; "" = off
+  profile: ""                      # off | wall | full
+
+lanes:
+  - name: trade
+    cpus: "0"
+    heap: 2g
+    datasets: [baci-hs22, fao-trade]
+
+parameters:
+  K: [10, 100]
+  mer: [1, 2]
+  nlabels: [20]                  # độ nhạy theo nlabels: xem thesis-real-weight.yaml
+  label_mode: [random]
+  wdist: [gaussian]             # bỏ qua: cả hai dùng trọng số thật
+  ieu_bound: [ivu, eu, tub]
+  incremental_domains: [false]
+  enable_top_k: [true]
+  min_util: [null]
+  max_m: [3]
+  max_v: [null]
+  mem_logger_ms: [50]
+
+datasets:
+  - id: baci-hs22
+    path: benchmark/dataset/formated/baci-hs22.weighted.txt
+    real_weight: true
+  - id: fao-trade
+    path: benchmark/dataset/formated/fao-trade.weighted.txt
+    real_weight: true

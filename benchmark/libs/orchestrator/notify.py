@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Send the report of a run (status counts + plot PNGs) to Telegram.
+"""Report a run (status counts + plot PNGs) to Telegram, updating its messages in place.
 
 Settings come from benchmark/.env (or the environment, which wins):
     TELEGRAM_BOT_TOKEN=...
@@ -10,12 +10,15 @@ Settings come from benchmark/.env (or the environment, which wins):
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import sys
 from collections import Counter
 from pathlib import Path
 
-from benchmark.libs.orchestrator.store import Run
+from benchmark.libs.orchestrator import config
+from benchmark.libs.orchestrator.store import Run, now
 
 ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 
@@ -32,28 +35,84 @@ def settings() -> tuple[str, str]:
     return values.get("TELEGRAM_BOT_TOKEN", ""), values.get("TELEGRAM_CHAT_ID", "")
 
 
+def status_text(run: Run) -> str:
+    counts = Counter(r["status"] for r in run.records())
+    total = None
+    try:
+        total = sum(len(lane.cells) for lane in config.load(run.dir / "config.yaml").lanes)
+    except (Exception, SystemExit):   # no snapshot or it no longer loads: omit the total
+        pass
+    done = sum(counts.values())
+    return (f"Benchmark {run.id}: {'running' if run.pid() else 'finished or stopped'}\n"
+            f"cells {done}{f'/{total}' if total else ''}: "
+            + ", ".join(f"{s}={n}" for s, n in sorted(counts.items()))
+            + f"\nupdated {now()}")
+
+
+def _edit(action) -> bool:
+    """Run an edit call. False when the message is gone and has to be sent again."""
+    try:
+        action()
+    except Exception as err:
+        if "message to edit not found" in str(err):
+            return False
+        if "message is not modified" not in str(err):
+            raise
+    return True
+
+
 def send_report(run: Run, plots: Path) -> str:
-    """Send if the data changed since the last successful send; never raises."""
+    """Keep one status message and one message per plot for each run, editing them in
+    place; message ids are kept in <plots>/.telegram.json. Never raises."""
     token, chat_id = settings()
     if not token or not chat_id:
         return "telegram not configured"
+    state_file = plots / ".telegram.json"
     try:
-        stamp, sent = plots / ".stamp", plots / ".sent"
-        digest = stamp.read_text()
-        if sent.exists() and sent.read_text() == digest:
-            return "already sent"
+        try:
+            state = json.loads(state_file.read_text())
+        except (OSError, ValueError):
+            state = {}
+        if state.get("chat_id") != chat_id:
+            state = {"chat_id": chat_id}
+        docs = state.setdefault("docs", {})
+        pngs = {str(p.relative_to(plots)): p for p in sorted(plots.rglob("*.png"))}
+        hashes = {name: hashlib.sha1(p.read_bytes()).hexdigest() for name, p in pngs.items()}
+        # the timestamp alone must not cause an edit
+        key = status_text(run).rsplit("\n", 1)[0]
+        changed = [n for n in pngs if docs.get(n, {}).get("sha") != hashes[n]]
+        if key == state.get("key") and not changed:
+            return "telegram up to date"
 
         import telebot   # optional: a missing package must not break plotting
 
         bot = telebot.TeleBot(token)
-        counts = Counter(r["status"] for r in run.records())
-        bot.send_message(chat_id, f"Benchmark {run.id}\n"
-                         + ", ".join(f"{s}={n}" for s, n in sorted(counts.items())), timeout=30)
-        for png in sorted(plots.rglob("*.png")):
+
+        def save() -> None:   # after every message, so a failure never duplicates one
+            tmp = state_file.with_suffix(".tmp")
+            tmp.write_text(json.dumps(state))
+            os.replace(tmp, state_file)
+
+        if key != state.get("key"):
+            text, message = status_text(run), state.get("text")
+            if not (message and _edit(lambda: bot.edit_message_text(
+                    text, chat_id, message, timeout=30))):
+                state["text"] = bot.send_message(chat_id, text, timeout=30).message_id
+            state["key"] = key
+            save()
+        for name in changed:
+            png, message = pngs[name], docs.get(name, {}).get("id")
             with png.open("rb") as fh:   # as a document: photos get downscaled
-                bot.send_document(chat_id, fh, caption=png.stem, timeout=60)
-        sent.write_text(digest)
-        return "sent to telegram"
+                media = telebot.types.InputMediaDocument(fh, caption=png.stem)
+                edited = bool(message) and _edit(lambda: bot.edit_message_media(
+                    media, chat_id, message, timeout=60))
+            if not edited:
+                with png.open("rb") as fh:
+                    message = bot.send_document(chat_id, fh, caption=png.stem, timeout=60,
+                                                disable_notification=True).message_id
+            docs[name] = {"id": message, "sha": hashes[name]}
+            save()
+        return f"telegram updated ({len(changed)} plots)"
     except Exception as err:   # HTTP errors quote the URL, which contains the token
         return f"telegram failed: {str(err).replace(token, '<token>')}"
 

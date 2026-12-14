@@ -62,16 +62,21 @@ def draw(run: Run, theme: str, cfg_path: Path) -> str:
     return "drawn"
 
 
+def run_settings(path: Path) -> dict:
+    return config.load(path).run if path.is_file() else {}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("run_id", nargs="?")
     ap.add_argument("--all", action="store_true")
-    ap.add_argument("--config", default="benchmark/cli/benchmark.yaml")
+    ap.add_argument("--config", help="default: the config saved in each run")
     ap.add_argument("--theme", choices=sorted(THEMES), help="default: run.plot_theme of --config")
     args = ap.parse_args()
 
-    run_cfg = config.load(Path(args.config)).run
-    theme = args.theme or str(run_cfg.get("plot_theme") or DEFAULT_THEME)
+    # a config moved or renamed during a run falls back to the run's own copy
+    given = Path(args.config) if args.config and Path(args.config).is_file() else None
+    run_cfg = run_settings(given) if given else {}
     root = Path(run_cfg.get("output_root", "benchmark/results"))
     root.mkdir(parents=True, exist_ok=True)
     with (root / ".plot.lock").open("w") as lock:
@@ -82,7 +87,9 @@ def main() -> int:
             return 0
         runs = Run.all(root) if args.all else [Run.find(root, args.run_id)]
         for run in runs:
-            print(f"{run.id}: {draw(run, theme, Path(args.config))}")
+            cfg_path = given or run.dir / "config.yaml"
+            theme = args.theme or str(run_settings(cfg_path).get("plot_theme") or DEFAULT_THEME)
+            print(f"{run.id}: {draw(run, theme, cfg_path)}")
             if (run.dir / "plots" / ".stamp").exists():
                 print(f"{run.id}: {send_report(run, run.dir / 'plots')}")
     return 0

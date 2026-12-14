@@ -1,0 +1,68 @@
+# Bảng kết quả chính của bài báo.
+#   ./benchmark/cli/run_benchmark.sh paper-main
+# Trọng số thật (real_weight) và trọng số sinh (wdist) nên được báo cáo tách nhau.
+name: paper-main
+version: 2
+
+run:
+  jar: artifact/target/top-k-husm-mg-1.4.0-SNAPSHOT.jar
+  main: topk.husm.mg.cli.MgBenchOne
+  output_root: benchmark/results   # each start creates <output_root>/<run_id>/
+  mode: new                        # new = fresh run id | resume = continue unfinished cells
+  run_id: ""                       # with mode: resume, "" = latest run
+  plot_every_min: 2              # redraw plots while running (and once at the end); 0 = off
+  plot_theme: paper                # bar: paper | slides | ocean | mono ; line: paper-line | slides-line | mono-line | dark-line
+  warmup: 1
+  repeats: 5
+  timeout_sec: 900                 # budget for ONE mining run (a cell = warmup+repeats runs)
+  heap: 2g                         # default -Xmx per JVM, a lane can override it
+  young: 128m                      # -Xmn, fixed young gen so sampled peak heap has less garbage; a lane can override; "" = JVM decides
+  log_level: ""                    # off | error | warn | info | debug | trace ; "" = off
+  profile: ""                      # off | wall | full
+
+# 3 lane song song, heap tổng 10g (máy 14 GB): đừng chạy cùng campaign khác khi cần đo thời gian.
+lanes:
+  - name: small-real
+    cpus: "0"
+    heap: 2g
+    datasets: [london-transport, celegans-cook2019]
+  - name: mid-real
+    cpus: "2"
+    heap: 4g
+    datasets: [string-mpneumoniae, arxiv-netscience]
+  - name: synthetic        # chưa pilot lại: college-msg từng timeout ở mer=4, K=10
+    cpus: "4"
+    heap: 4g
+    datasets: [college-msg, dblp-multigraph]
+
+parameters:
+  K: [10, 100, 250, 500, 1000]     # tăng dần để cắt timeout đúng
+  mer: [1, 2, 3, 4]
+  nlabels: [20]                  # độ nhạy theo nlabels: xem thesis-real-weight.yaml
+  label_mode: [random]
+  wdist: [gaussian, lognormal]   # chỉ áp dụng cho dataset không có real_weight
+  ieu_bound: [ivu, eu, tub]
+  incremental_domains: [false]
+  enable_top_k: [true]
+  min_util: [null]
+  max_m: [null]
+  max_v: [null]
+  mem_logger_ms: [50]
+
+datasets:
+  - id: london-transport
+    path: benchmark/dataset/formated/london-transport.weighted.txt
+    real_weight: true
+  - id: celegans-cook2019
+    path: benchmark/dataset/formated/celegans-cook2019.weighted.txt
+    real_weight: true
+  - id: string-mpneumoniae
+    path: benchmark/dataset/formated/string-mpneumoniae.weighted.txt
+    real_weight: true
+  - id: arxiv-netscience
+    path: benchmark/dataset/formated/arxiv-netscience.weighted.txt
+    real_weight: true
+  - id: college-msg
+    path: benchmark/dataset/formated/college-msg.txt
+  - id: dblp-multigraph
+    path: benchmark/dataset/formated/dblp-multigraph.txt

@@ -41,13 +41,13 @@ class Run:
 
     # ------------------------------------------------------------ lookup
     @classmethod
-    def create(cls, root: Path) -> "Run":
+    def create(cls, root: Path, name: str = "") -> "Run":
         try:
             sha = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"],
                                           text=True, stderr=subprocess.DEVNULL).strip()
         except (OSError, subprocess.CalledProcessError):
             sha = "nogit"
-        run = cls(root / f"{datetime.now():%Y%m%d-%H%M%S}-{sha}")
+        run = cls(root / "-".join(filter(None, (f"{datetime.now():%Y%m%d-%H%M%S}", name, sha))))
         run.cells.mkdir(parents=True)
         run.logs.mkdir()
         return run
@@ -58,13 +58,17 @@ class Run:
         return [cls(p) for p in dirs]
 
     @classmethod
-    def find(cls, root: Path, run_id: str | None = None) -> "Run":
-        """`run_id` or, when empty, the most recent run."""
+    def find(cls, root: Path, run_id: str | None = None, name: str = "") -> "Run":
+        """`run_id` or, when empty, the most recent run (of config `name`, if given)."""
         runs = cls.all(root)
+        if name and not run_id:
+            own = re.compile(rf"\d{{8}}-\d{{6}}-{re.escape(name)}-[^-]+")
+            runs = [r for r in runs if own.fullmatch(r.id)]
         if run_id:
             runs = [r for r in runs if r.id == run_id]
         if not runs:
-            raise SystemExit(f"error: no run{f' {run_id}' if run_id else ''} in {root}")
+            what = f" {run_id}" if run_id else f" of '{name}'" if name else ""
+            raise SystemExit(f"error: no run{what} in {root}")
         return runs[-1]
 
     # ------------------------------------------------------------- state

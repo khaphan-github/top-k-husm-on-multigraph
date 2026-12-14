@@ -85,7 +85,8 @@ What is pushed (`benchmark_push` in `group_vars/all.yml`, relative to the repo
 root on both sides):
 
 - `artifact/target/` — the jar, with `--delete` so stale jars disappear;
-- `benchmark/cli/` — `run_benchmark.sh`, `config.py`, `benchmark.yaml`, ...;
+- `benchmark/cli/` — `run_benchmark.sh`, `stop_benchmark.sh`, ...;
+- `benchmark/conf/` — the benchmark configs;
 - `benchmark/dataset/formated/` — ~22 MB of datasets.
 
 How it works:
@@ -99,7 +100,7 @@ How it works:
   place, `-k` is no longer needed;
 - pushed files are re-owned to the login user (`-a` would keep the control
   node's uid);
-- `benchmark_java_opts` (default `""` = use `run.heap` from `benchmark.yaml`)
+- `benchmark_java_opts` (default `""` = use `run.heap` from the benchmark config)
   sets `BENCH_JAVA_OPTS`, e.g. `-e benchmark_java_opts=-Xmx3g`;
 - the campaign detaches itself and the playbook prints the pid and the log path;
   stop it with `stop_benchmark.sh`, as shown above.
